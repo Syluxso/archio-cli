@@ -34,8 +34,9 @@ var composePRCmd = &cobra.Command{
 	Long: `Write .archio/pr.yaml.
 
 Questions, in order: branch from, merge into, branch pattern, types,
-sections, constraints. Types, sections, and constraints are comma-separated
-and may be empty. From, into, and pattern are required.
+sections, constraints. Each question shows its default in brackets.
+Press enter to keep that default, or type a replacement. Types, sections,
+and constraints are comma-separated. The constraints default is none.
 
 Flags: --from, --into, --pattern, --type, --section, --constraint.
 Repeat --type, --section, and --constraint for more than one value.`,
@@ -55,7 +56,9 @@ var composeTicketCmd = &cobra.Command{
 	Long: `Write .archio/ticket.yaml.
 
 The question asks for movement rules, one per line, and stops on an empty
-line. A constraint question follows. At least one movement rule is required.
+line. Press enter on the first line to keep the default rules. A typed
+line replaces the defaults. A constraint question follows. The constraints
+default is none.
 
 Flags: --movement and --constraint. Repeat each for more than one value.`,
 	Args: cobra.NoArgs,
@@ -129,6 +132,18 @@ func init() {
 	composeCmd.AddCommand(composePRCmd, composeTicketCmd, composeRenderCmd)
 }
 
+// defaultPR is what compose pr uses when the answer is an empty line.
+var defaultPR = prDoc{
+	From:     "main",
+	Into:     "main",
+	Pattern:  "{type}/{ticket-id}-{slug}",
+	Types:    []string{"feat", "fix", "chore"},
+	Sections: []string{"What", "Diagram", "NOTES"},
+}
+
+// defaultMovements is what compose ticket uses when the first line is empty.
+var defaultMovements = []string{"Backlog -> Build", "Build -> Done"}
+
 type prDoc struct {
 	From, Into, Pattern string
 	Types               []string
@@ -167,34 +182,37 @@ func prDocFrom(cmd *cobra.Command) (prDoc, error) {
 		}
 		return strings.TrimSpace(in.Text()), nil
 	}
-	from, err := ask("Branch from:")
+	from, err := ask(fmt.Sprintf("Branch from [%s]:", defaultPR.From))
 	if err != nil {
 		return prDoc{}, err
 	}
-	into, err := ask("Merge into:")
+	into, err := ask(fmt.Sprintf("Merge into [%s]:", defaultPR.Into))
 	if err != nil {
 		return prDoc{}, err
 	}
-	pattern, err := ask("Branch pattern:")
+	pattern, err := ask(fmt.Sprintf("Branch pattern [%s]:", defaultPR.Pattern))
 	if err != nil {
 		return prDoc{}, err
 	}
-	types, err := ask("Types, comma-separated:")
+	types, err := ask(fmt.Sprintf("Types, comma-separated [%s]:", strings.Join(defaultPR.Types, ", ")))
 	if err != nil {
 		return prDoc{}, err
 	}
-	sections, err := ask("Sections, comma-separated:")
+	sections, err := ask(fmt.Sprintf("Sections, comma-separated [%s]:", strings.Join(defaultPR.Sections, ", ")))
 	if err != nil {
 		return prDoc{}, err
 	}
-	constraints, err := ask("Constraints, comma-separated:")
+	constraints, err := ask("Constraints, comma-separated [none]:")
 	if err != nil {
 		return prDoc{}, err
 	}
-	doc := prDoc{From: from, Into: into, Pattern: pattern, Types: splitComma(types), Sections: splitComma(sections), Constraints: splitComma(constraints)}
-	if doc.From == "" || doc.Into == "" || doc.Pattern == "" {
-		fmt.Fprintln(cmd.ErrOrStderr(), "from, into, and pattern are required")
-		return prDoc{}, exitSilent()
+	doc := prDoc{
+		From:        answerOr(from, defaultPR.From),
+		Into:        answerOr(into, defaultPR.Into),
+		Pattern:     answerOr(pattern, defaultPR.Pattern),
+		Types:       listOr(types, defaultPR.Types),
+		Sections:    listOr(sections, defaultPR.Sections),
+		Constraints: listOr(constraints, nil),
 	}
 	return doc, nil
 }
@@ -210,27 +228,32 @@ func ticketDocFrom(cmd *cobra.Command) (ticketDoc, error) {
 		}
 		return doc, nil
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "Movement rule. Empty line ends:")
+	fmt.Fprintf(cmd.ErrOrStderr(), "Movement rule. Empty first line uses [%s]. A typed line replaces the defaults. Empty line ends:\n", strings.Join(defaultMovements, ", "))
 	in := bufio.NewScanner(cmd.InOrStdin())
 	var movements []string
+	first := true
 	for in.Scan() {
 		line := strings.TrimSpace(in.Text())
 		if line == "" {
+			if first {
+				movements = append([]string(nil), defaultMovements...)
+			}
 			break
 		}
+		first = false
 		movements = append(movements, line)
 	}
 	if err := in.Err(); err != nil {
 		return ticketDoc{}, err
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "Constraints, comma-separated:")
+	fmt.Fprintln(cmd.ErrOrStderr(), "Constraints, comma-separated [none]:")
 	constraints := ""
 	if in.Scan() {
 		constraints = strings.TrimSpace(in.Text())
 	} else if err := in.Err(); err != nil {
 		return ticketDoc{}, err
 	}
-	doc := ticketDoc{Movements: movements, Constraints: splitComma(constraints)}
+	doc := ticketDoc{Movements: movements, Constraints: listOr(constraints, nil)}
 	if len(doc.Movements) == 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), "at least one movement rule is required")
 		return ticketDoc{}, exitSilent()
@@ -378,6 +401,25 @@ func renderTicketMarkdown(doc ticketDoc) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func answerOr(got, fallback string) string {
+	if strings.TrimSpace(got) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(got)
+}
+
+func listOr(got string, fallback []string) []string {
+	if strings.TrimSpace(got) == "" {
+		if len(fallback) == 0 {
+			return nil
+		}
+		out := make([]string, len(fallback))
+		copy(out, fallback)
+		return out
+	}
+	return splitComma(got)
 }
 
 func splitComma(value string) []string {

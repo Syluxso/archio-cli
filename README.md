@@ -307,7 +307,7 @@ $ archio howto
 topics: arch, audit, pr
 ```
 
-`archio howto pr` prints the branch pattern `<type>/<short-name>` and the sections Branch, What, Diagram, and NOTES.
+`archio howto pr` prints the branch pattern `{type}/{ticket-id}-{slug}` and the sections Branch, What, Diagram, and NOTES.
 
 ## compose
 
@@ -316,13 +316,13 @@ topics: arch, audit, pr
 Flags skip the questions:
 
 ```text
-$ archio compose pr --from dev --into main --pattern '<type>/<short-name>' --type ship --section Summary --constraint 'no force push'
+$ archio compose pr --from dev --into main --pattern '{type}/{ticket-id}-{slug}' --type ship --section Summary --constraint 'no force push'
 wrote .archio/pr.yaml
 
 $ archio compose ticket --movement 'Backlog -> Build' --constraint 'a card moves only along these rows'
 wrote .archio/ticket.yaml
 ```
 
-With no flags, `compose pr` asks: branch from, merge into, branch pattern, types, sections, and constraints. `compose ticket` asks for one movement rule per line and stops on an empty line, then asks for constraints.
+With no flags, `compose pr` asks: branch from, merge into, branch pattern, types, sections, and constraints. Each question shows a default in brackets. Press enter to keep it, or type a replacement. The defaults are `main`, `main`, `{type}/{ticket-id}-{slug}`, `feat, fix, chore`, and `What, Diagram, NOTES`. Constraints default to none. `compose ticket` asks for one movement rule per line. Press enter on the first line to keep `Backlog -> Build` and `Build -> Done`. A typed line replaces those defaults. Constraints default to none.
 
 `archio compose render` writes `archio.pr.md` and `archio.ticket.md` from the yaml files that exist. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists, render adds the matching path. `archio health` then checks the sections named in the yaml.

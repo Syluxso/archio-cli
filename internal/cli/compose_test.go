@@ -99,6 +99,49 @@ func TestComposePRPrompts(t *testing.T) {
 	}
 }
 
+func TestComposePREnterUsesDefaults(t *testing.T) {
+	dir := t.TempDir()
+	root.SetIn(strings.NewReader("\n\n\n\n\n\n"))
+	t.Cleanup(func() { root.SetIn(nil) })
+	out, errText, err := run(t, dir, "compose", "pr")
+	if err != nil {
+		t.Fatalf("err=%v stderr=%s stdout=%s", err, errText, out)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, ".archio", "pr.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	for _, part := range []string{"from: main", "into: main", "{type}/{ticket-id}-{slug}", "feat", "fix", "chore", "What", "Diagram", "NOTES"} {
+		if !strings.Contains(text, part) {
+			t.Fatalf("missing %q in:\n%s", part, text)
+		}
+	}
+	if strings.Contains(text, "constraints:") {
+		t.Fatalf("empty constraints were stored:\n%s", text)
+	}
+}
+
+func TestComposeTicketEnterUsesDefaults(t *testing.T) {
+	dir := t.TempDir()
+	root.SetIn(strings.NewReader("\n\n"))
+	t.Cleanup(func() { root.SetIn(nil) })
+	if _, errText, err := run(t, dir, "compose", "ticket"); err != nil {
+		t.Fatalf("err=%v stderr=%s", err, errText)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, ".archio", "ticket.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "Backlog -> Build") || !strings.Contains(text, "Build -> Done") {
+		t.Fatalf("yaml:\n%s", text)
+	}
+	if strings.Contains(text, "constraints:") {
+		t.Fatalf("empty constraints were stored:\n%s", text)
+	}
+}
+
 func TestComposeTicketAndRender(t *testing.T) {
 	dir := t.TempDir()
 	if _, _, err := run(t, dir, "init"); err != nil {

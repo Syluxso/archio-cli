@@ -43,9 +43,9 @@ const howtoPR = `archio.pr.md is the branch name and the pull request body.
 
 ## Branch
 
-<type>/<short-name>
+{type}/{ticket-id}-{slug}
 
-type is feat, fix, or chore. short-name is lowercase words separated by hyphens.
+type is feat, fix, or chore. ticket-id is the ticket key. slug is lowercase words separated by hyphens.
 
 ## What
 
