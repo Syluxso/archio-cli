@@ -163,19 +163,41 @@ missing file glossary: archio.glossary.md
 missing file tests: archio.tests.example.md
 ```
 
-When every file and section is present:
+When every file and section is present, each check is one line and the last line is `ok`:
 
 ```text
 $ archio health
+file arch: archio.arch.md ok
+section arch: Bird's-eye view ok
+section arch: Runtime shape ok
+section arch: Module map ok
+section arch: Invariants ok
+section arch: Allowed dependencies ok
+section arch: Where a new thing goes ok
+section arch: Entrance points ok
+file audit: archio.audit.md ok
+section audit: Compliance ok
+section audit: Slop ok
+section audit: Questions ok
+section audit: Report ok
+file glossary: archio.glossary.md ok
+file tests: archio.tests.example.md ok
+section tests: What to check ok
+section tests: How to keep it in sync ok
 ok
 ```
 
-A missing heading names the file key and the section:
+A missing heading is a `missing` line. The passing checks stay in the list, and there is no final `ok`:
 
 ```text
 $ archio health
+file arch: archio.arch.md ok
+section arch: Bird's-eye view ok
 missing section arch: Runtime shape
+section arch: Module map ok
 ```
+
+The other checks follow. An exception prints `skipped file` or `skipped section` instead of `ok`.
 
 Required sections:
 

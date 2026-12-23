@@ -36,8 +36,10 @@ var healthCmd = &cobra.Command{
 	Long: `Read .archio/project.yaml and check each listed file.
 
 For arch, audit, and a markdown tests file, health also checks the
-required headings. It prints "ok" when nothing is missing. A missing
-file or heading is one line on stdout, and the command exits 1.
+required headings. Each check is one line: "file … ok", "section … ok",
+or "skipped" when an exception silences it. A missing file or heading
+is a "missing" line. When nothing is missing, the last line is "ok"
+and the command exits 0. Otherwise it exits 1.
 
 An exception in the yaml silences one finding. The value is a file key,
 or key:Section:
@@ -63,20 +65,24 @@ or key:Section:
 			return err
 		}
 		p := project.Read(string(data))
-		var findings []string
+		var lines []string
+		failed := false
 		for _, file := range p.Files {
 			if project.Except(p, file.Key) {
+				lines = append(lines, fmt.Sprintf("skipped file %s: %s", file.Key, file.Path))
 				continue
 			}
 			full := filepath.Join(dir, filepath.FromSlash(file.Path))
 			body, err := os.ReadFile(full)
 			if err != nil {
 				if os.IsNotExist(err) {
-					findings = append(findings, fmt.Sprintf("missing file %s: %s", file.Key, file.Path))
+					lines = append(lines, fmt.Sprintf("missing file %s: %s", file.Key, file.Path))
+					failed = true
 					continue
 				}
 				return err
 			}
+			lines = append(lines, fmt.Sprintf("file %s: %s ok", file.Key, file.Path))
 			want := sections[file.Key]
 			if file.Key == "tests" && !strings.HasSuffix(file.Path, ".md") {
 				want = nil
@@ -87,21 +93,25 @@ or key:Section:
 			found := headings(string(body))
 			for _, section := range want {
 				if project.Except(p, file.Key+":"+section) {
+					lines = append(lines, fmt.Sprintf("skipped section %s: %s", file.Key, section))
 					continue
 				}
 				if _, ok := found[project.Norm(section)]; !ok {
-					findings = append(findings, fmt.Sprintf("missing section %s: %s", file.Key, section))
+					lines = append(lines, fmt.Sprintf("missing section %s: %s", file.Key, section))
+					failed = true
+					continue
 				}
+				lines = append(lines, fmt.Sprintf("section %s: %s ok", file.Key, section))
 			}
 		}
-		if len(findings) == 0 {
-			fmt.Fprintln(out, "ok")
-			return nil
-		}
-		for _, line := range findings {
+		for _, line := range lines {
 			fmt.Fprintln(out, line)
 		}
-		return exitSilent()
+		if failed {
+			return exitSilent()
+		}
+		fmt.Fprintln(out, "ok")
+		return nil
 	},
 }
 

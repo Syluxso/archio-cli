@@ -65,6 +65,47 @@ func TestInitWritesProjectFile(t *testing.T) {
 	}
 }
 
+func TestHealthPassListsEachCheck(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := run(t, dir, "init"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"arch", "audit", "glossary", "tests"} {
+		src := filepath.Join(dir, ".archio", "examples", "archio."+name+".example.md")
+		if name == "tests" {
+			src = filepath.Join(dir, ".archio", "examples", "archio.tests.example.md")
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(dir, "archio."+name+".md")
+		if name == "tests" {
+			dest = filepath.Join(dir, "archio.tests.example.md")
+		}
+		if err := os.WriteFile(dest, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, err := run(t, dir, "health")
+	if err != nil {
+		t.Fatalf("health failed:\n%s", out)
+	}
+	for _, line := range []string{
+		"file arch: archio.arch.md ok",
+		"section arch: Bird's-eye view ok",
+		"file glossary: archio.glossary.md ok",
+		"section tests: How to keep it in sync ok",
+	} {
+		if !strings.Contains(out, line) {
+			t.Fatalf("missing %q in:\n%s", line, out)
+		}
+	}
+	if !strings.HasSuffix(out, "ok\n") {
+		t.Fatalf("stdout does not end with ok:\n%s", out)
+	}
+}
+
 func TestHealthMissingFileThenException(t *testing.T) {
 	dir := t.TempDir()
 	if _, _, err := run(t, dir, "init"); err != nil {
@@ -92,6 +133,9 @@ func TestHealthMissingFileThenException(t *testing.T) {
 	}
 	if strings.Contains(quiet, "missing file arch:") {
 		t.Fatalf("arch was not silenced:\n%s", quiet)
+	}
+	if !strings.Contains(quiet, "skipped file arch: archio.arch.md") {
+		t.Fatalf("arch skip was not reported:\n%s", quiet)
 	}
 }
 
@@ -128,8 +172,11 @@ func TestHealthMissingSectionThenException(t *testing.T) {
 	if err == nil {
 		t.Fatal("other sections are still missing")
 	}
-	if strings.Contains(quiet, "Bird's-eye view") {
+	if strings.Contains(quiet, "missing section arch: Bird's-eye view") {
 		t.Fatalf("section was not silenced:\n%s", quiet)
+	}
+	if !strings.Contains(quiet, "skipped section arch: Bird's-eye view") {
+		t.Fatalf("section skip was not reported:\n%s", quiet)
 	}
 }
 
