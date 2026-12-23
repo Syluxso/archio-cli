@@ -1,0 +1,9 @@
+version: 1
+examples: .archio/examples
+files:
+  arch: archio.arch.md
+  audit: archio.audit.md
+  glossary: archio.glossary.md
+  tests: archio.tests.example.md
+exceptions:
+  []
