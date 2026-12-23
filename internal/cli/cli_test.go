@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/Syluxso/archio-cli/internal/project"
 )
@@ -18,8 +21,35 @@ func run(t *testing.T, dir string, args ...string) (string, string, error) {
 	root.SetOut(&out)
 	root.SetErr(&errb)
 	root.SetArgs(args)
+	resetFlags(root)
 	err := root.Execute()
 	return out.String(), errb.String(), err
+}
+
+func resetFlags(cmd *cobra.Command) {
+	// Cobra keeps flag values on the command. Clear them so one test does
+	// not answer the next test's questions. Reflection avoids a direct
+	// pflag import.
+	set := cmd.Flags()
+	visit := reflect.ValueOf(set).MethodByName("VisitAll")
+	fn := visit.Type().In(0)
+	visit.Call([]reflect.Value{reflect.MakeFunc(fn, func(args []reflect.Value) []reflect.Value {
+		flag := args[0].Elem()
+		flag.FieldByName("Changed").SetBool(false)
+		value := flag.FieldByName("Value")
+		if value.Kind() == reflect.Interface && !value.IsNil() {
+			concrete := value.Elem()
+			if method := concrete.MethodByName("Replace"); method.IsValid() {
+				method.Call([]reflect.Value{reflect.Zero(method.Type().In(0))})
+			} else if method := concrete.MethodByName("Set"); method.IsValid() {
+				method.Call([]reflect.Value{reflect.ValueOf(flag.FieldByName("DefValue").String())})
+			}
+		}
+		return nil
+	})})
+	for _, child := range cmd.Commands() {
+		resetFlags(child)
+	}
 }
 
 func TestInitWritesProjectFile(t *testing.T) {

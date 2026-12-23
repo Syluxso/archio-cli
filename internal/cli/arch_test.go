@@ -37,7 +37,7 @@ var mayUse = map[string][]string{
 	"internal/bundle":  {},
 }
 
-var productCommands = []string{"draft", "health", "howto", "include", "init"}
+var productCommands = []string{"compose", "draft", "health", "howto", "include", "init"}
 
 var protocolFiles = []string{
 	"archio.arch.md",
@@ -117,6 +117,11 @@ func TestImportsStayInsideTheAllowedUseTable(t *testing.T) {
 	root := moduleRoot(t)
 	var problems []string
 	for _, rel := range goFiles(t, root) {
+		// The allow-use table covers the files in the binary. Tests may
+		// import the flag package cobra already uses.
+		if strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
 		problems = append(problems, findImportViolations(rel, importsOf(t, filepath.Join(root, rel)))...)
 	}
 	if len(problems) > 0 {

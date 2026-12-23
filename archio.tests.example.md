@@ -6,7 +6,7 @@ The test is the source of truth. When archio.arch.md and the test disagree, the 
 ## What to check
 
 - The only `main` package is `cmd/archio`.
-- `root` registers `init`, `health`, `include`, `howto`, and `draft`, and no other command.
+- `root` registers `init`, `health`, `include`, `howto`, `draft`, and `compose`, and no other command.
 - `init` does not write the four protocol files into the project root.
 - `health` exits 1 for a missing project file, protocol file, or required section, and prints `ok` when they pass.
 - `include` does not replace an existing file, and the only pack is `node`.

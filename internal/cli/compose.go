@@ -1,0 +1,406 @@
+package cli
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Syluxso/archio-cli/internal/project"
+)
+
+var composeCmd = &cobra.Command{
+	Use:   "compose",
+	Short: "Ask for pr or ticket rules and render the protocol files",
+	Long: `Ask questions and write .archio/pr.yaml or .archio/ticket.yaml.
+
+The yaml is the source of truth. compose render writes archio.pr.md or
+archio.ticket.md from it. Types, sections, and movement rules are whatever
+the user supplies. There is no fixed list.
+
+Flags skip the questions. With no flags, compose reads the answers from stdin.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return cmd.Help()
+	},
+}
+
+var composePRCmd = &cobra.Command{
+	Use:   "pr",
+	Short: "Write .archio/pr.yaml from questions or flags",
+	Long: `Write .archio/pr.yaml.
+
+Questions, in order: branch from, merge into, branch pattern, types,
+sections, constraints. Types, sections, and constraints are comma-separated
+and may be empty. From, into, and pattern are required.
+
+Flags: --from, --into, --pattern, --type, --section, --constraint.
+Repeat --type, --section, and --constraint for more than one value.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		doc, err := prDocFrom(cmd)
+		if err != nil {
+			return err
+		}
+		return writeCompose(cmd, ".archio/pr.yaml", writePR(doc))
+	},
+}
+
+var composeTicketCmd = &cobra.Command{
+	Use:   "ticket",
+	Short: "Write .archio/ticket.yaml from questions or flags",
+	Long: `Write .archio/ticket.yaml.
+
+The question asks for movement rules, one per line, and stops on an empty
+line. A constraint question follows. At least one movement rule is required.
+
+Flags: --movement and --constraint. Repeat each for more than one value.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		doc, err := ticketDocFrom(cmd)
+		if err != nil {
+			return err
+		}
+		return writeCompose(cmd, ".archio/ticket.yaml", writeTicket(doc))
+	},
+}
+
+var composeRenderCmd = &cobra.Command{
+	Use:   "render [pr|ticket]",
+	Short: "Write archio.pr.md and archio.ticket.md from the yaml",
+	Long: `Write the protocol markdown from the yaml under .archio/.
+
+With no argument, render writes every file whose yaml exists. pr writes
+archio.pr.md from .archio/pr.yaml. ticket writes archio.ticket.md from
+.archio/ticket.yaml. Render also adds the path to .archio/project.yaml
+when that file exists.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		which := ""
+		if len(args) == 1 {
+			which = args[0]
+			if which != "pr" && which != "ticket" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "render pr or render ticket")
+				return exitSilent()
+			}
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		wrote := 0
+		if which == "" || which == "pr" {
+			n, err := renderPR(cmd, dir, which == "pr")
+			if err != nil {
+				return err
+			}
+			wrote += n
+		}
+		if which == "" || which == "ticket" {
+			n, err := renderTicket(cmd, dir, which == "ticket")
+			if err != nil {
+				return err
+			}
+			wrote += n
+		}
+		if wrote == 0 {
+			if which == "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "missing .archio/pr.yaml")
+				fmt.Fprintln(cmd.ErrOrStderr(), "missing .archio/ticket.yaml")
+			}
+			return exitSilent()
+		}
+		return nil
+	},
+}
+
+func init() {
+	composePRCmd.Flags().String("from", "", "branch the work starts from")
+	composePRCmd.Flags().String("into", "", "branch the work merges into")
+	composePRCmd.Flags().String("pattern", "", "branch pattern")
+	composePRCmd.Flags().StringArray("type", nil, "branch type (repeatable)")
+	composePRCmd.Flags().StringArray("section", nil, "pull request section (repeatable)")
+	composePRCmd.Flags().StringArray("constraint", nil, "extra constraint (repeatable)")
+	composeTicketCmd.Flags().StringArray("movement", nil, "movement rule (repeatable)")
+	composeTicketCmd.Flags().StringArray("constraint", nil, "extra constraint (repeatable)")
+	composeCmd.AddCommand(composePRCmd, composeTicketCmd, composeRenderCmd)
+}
+
+type prDoc struct {
+	From, Into, Pattern string
+	Types               []string
+	Sections            []string
+	Constraints         []string
+}
+
+type ticketDoc struct {
+	Movements   []string
+	Constraints []string
+}
+
+func prDocFrom(cmd *cobra.Command) (prDoc, error) {
+	if cmd.Flags().Changed("from") || cmd.Flags().Changed("into") || cmd.Flags().Changed("pattern") || cmd.Flags().Changed("type") || cmd.Flags().Changed("section") || cmd.Flags().Changed("constraint") {
+		from, _ := cmd.Flags().GetString("from")
+		into, _ := cmd.Flags().GetString("into")
+		pattern, _ := cmd.Flags().GetString("pattern")
+		types, _ := cmd.Flags().GetStringArray("type")
+		sections, _ := cmd.Flags().GetStringArray("section")
+		constraints, _ := cmd.Flags().GetStringArray("constraint")
+		doc := prDoc{From: strings.TrimSpace(from), Into: strings.TrimSpace(into), Pattern: strings.TrimSpace(pattern), Types: cleanList(types), Sections: cleanList(sections), Constraints: cleanList(constraints)}
+		if doc.From == "" || doc.Into == "" || doc.Pattern == "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "from, into, and pattern are required")
+			return prDoc{}, exitSilent()
+		}
+		return doc, nil
+	}
+	in := bufio.NewScanner(cmd.InOrStdin())
+	ask := func(label string) (string, error) {
+		fmt.Fprintln(cmd.ErrOrStderr(), label)
+		if !in.Scan() {
+			if err := in.Err(); err != nil {
+				return "", err
+			}
+			return "", io.EOF
+		}
+		return strings.TrimSpace(in.Text()), nil
+	}
+	from, err := ask("Branch from:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	into, err := ask("Merge into:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	pattern, err := ask("Branch pattern:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	types, err := ask("Types, comma-separated:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	sections, err := ask("Sections, comma-separated:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	constraints, err := ask("Constraints, comma-separated:")
+	if err != nil {
+		return prDoc{}, err
+	}
+	doc := prDoc{From: from, Into: into, Pattern: pattern, Types: splitComma(types), Sections: splitComma(sections), Constraints: splitComma(constraints)}
+	if doc.From == "" || doc.Into == "" || doc.Pattern == "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "from, into, and pattern are required")
+		return prDoc{}, exitSilent()
+	}
+	return doc, nil
+}
+
+func ticketDocFrom(cmd *cobra.Command) (ticketDoc, error) {
+	if cmd.Flags().Changed("movement") || cmd.Flags().Changed("constraint") {
+		movements, _ := cmd.Flags().GetStringArray("movement")
+		constraints, _ := cmd.Flags().GetStringArray("constraint")
+		doc := ticketDoc{Movements: cleanList(movements), Constraints: cleanList(constraints)}
+		if len(doc.Movements) == 0 {
+			fmt.Fprintln(cmd.ErrOrStderr(), "at least one movement rule is required")
+			return ticketDoc{}, exitSilent()
+		}
+		return doc, nil
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), "Movement rule. Empty line ends:")
+	in := bufio.NewScanner(cmd.InOrStdin())
+	var movements []string
+	for in.Scan() {
+		line := strings.TrimSpace(in.Text())
+		if line == "" {
+			break
+		}
+		movements = append(movements, line)
+	}
+	if err := in.Err(); err != nil {
+		return ticketDoc{}, err
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), "Constraints, comma-separated:")
+	constraints := ""
+	if in.Scan() {
+		constraints = strings.TrimSpace(in.Text())
+	} else if err := in.Err(); err != nil {
+		return ticketDoc{}, err
+	}
+	doc := ticketDoc{Movements: movements, Constraints: splitComma(constraints)}
+	if len(doc.Movements) == 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), "at least one movement rule is required")
+		return ticketDoc{}, exitSilent()
+	}
+	return doc, nil
+}
+
+func writeCompose(cmd *cobra.Command, rel, body string) error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", rel)
+	return nil
+}
+
+func renderPR(cmd *cobra.Command, dir string, required bool) (int, error) {
+	path := filepath.Join(dir, ".archio", "pr.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if required {
+				fmt.Fprintln(cmd.ErrOrStderr(), "missing .archio/pr.yaml")
+			}
+			return 0, nil
+		}
+		return 0, err
+	}
+	doc := readPR(string(data))
+	body := renderPRMarkdown(doc)
+	if err := os.WriteFile(filepath.Join(dir, "archio.pr.md"), []byte(body), 0o644); err != nil {
+		return 0, err
+	}
+	if err := ensureProjectFile(dir, "pr", "archio.pr.md"); err != nil {
+		return 0, err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), "wrote archio.pr.md")
+	return 1, nil
+}
+
+func renderTicket(cmd *cobra.Command, dir string, required bool) (int, error) {
+	path := filepath.Join(dir, ".archio", "ticket.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if required {
+				fmt.Fprintln(cmd.ErrOrStderr(), "missing .archio/ticket.yaml")
+			}
+			return 0, nil
+		}
+		return 0, err
+	}
+	doc := readTicket(string(data))
+	if err := os.WriteFile(filepath.Join(dir, "archio.ticket.md"), []byte(renderTicketMarkdown(doc)), 0o644); err != nil {
+		return 0, err
+	}
+	if err := ensureProjectFile(dir, "ticket", "archio.ticket.md"); err != nil {
+		return 0, err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), "wrote archio.ticket.md")
+	return 1, nil
+}
+
+func ensureProjectFile(dir, key, path string) error {
+	yamlPath := filepath.Join(dir, ".archio", "project.yaml")
+	data, err := os.ReadFile(yamlPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	p := project.Read(string(data))
+	for _, file := range p.Files {
+		if file.Key == key {
+			return nil
+		}
+	}
+	p.Files = append(p.Files, project.File{Key: key, Path: path})
+	return os.WriteFile(yamlPath, []byte(project.Write(p)), 0o644)
+}
+
+func prSectionNames(doc prDoc) []string {
+	names := []string{"Branch"}
+	names = append(names, doc.Sections...)
+	if len(doc.Constraints) > 0 {
+		names = append(names, "Constraints")
+	}
+	return names
+}
+
+func ticketSectionNames(doc ticketDoc) []string {
+	names := []string{"Movements"}
+	if len(doc.Constraints) > 0 {
+		names = append(names, "Constraints")
+	}
+	return names
+}
+
+func renderPRMarkdown(doc prDoc) string {
+	var b strings.Builder
+	b.WriteString("# archio.pr.md\n\n")
+	b.WriteString("Generated from .archio/pr.yaml. Edit the yaml and run archio compose render.\n\n")
+	b.WriteString("## Branch\n\n")
+	fmt.Fprintf(&b, "From `%s` into `%s`.\n\n", doc.From, doc.Into)
+	fmt.Fprintf(&b, "Pattern: `%s`\n", doc.Pattern)
+	if len(doc.Types) > 0 {
+		fmt.Fprintf(&b, "\nTypes: %s\n", strings.Join(doc.Types, ", "))
+	}
+	b.WriteString("\n")
+	for _, section := range doc.Sections {
+		fmt.Fprintf(&b, "## %s\n\nFill this section.\n\n", section)
+	}
+	if len(doc.Constraints) > 0 {
+		b.WriteString("## Constraints\n\n")
+		for _, item := range doc.Constraints {
+			fmt.Fprintf(&b, "- %s\n", item)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func renderTicketMarkdown(doc ticketDoc) string {
+	var b strings.Builder
+	b.WriteString("# archio.ticket.md\n\n")
+	b.WriteString("Generated from .archio/ticket.yaml. Edit the yaml and run archio compose render.\n\n")
+	b.WriteString("## Movements\n\n")
+	for _, item := range doc.Movements {
+		fmt.Fprintf(&b, "- %s\n", item)
+	}
+	b.WriteString("\n")
+	if len(doc.Constraints) > 0 {
+		b.WriteString("## Constraints\n\n")
+		for _, item := range doc.Constraints {
+			fmt.Fprintf(&b, "- %s\n", item)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func splitComma(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func cleanList(values []string) []string {
+	var out []string
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}

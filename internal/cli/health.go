@@ -84,7 +84,10 @@ or key:Section:
 				return err
 			}
 			lines = append(lines, fmt.Sprintf("file %s: %s ok", file.Key, file.Path))
-			want := sections[file.Key]
+			want, err := sectionsFor(dir, file.Key)
+			if err != nil {
+				return err
+			}
 			if file.Key == "tests" && !strings.HasSuffix(file.Path, ".md") {
 				want = nil
 			}
@@ -114,6 +117,34 @@ or key:Section:
 		fmt.Fprintln(out, "ok")
 		return nil
 	},
+}
+
+// sectionsFor uses .archio/pr.yaml or .archio/ticket.yaml when that file
+// exists, so the headings follow the composed rules. Otherwise it uses
+// the built-in list.
+func sectionsFor(dir, key string) ([]string, error) {
+	switch key {
+	case "pr":
+		data, err := os.ReadFile(filepath.Join(dir, ".archio", "pr.yaml"))
+		if err == nil {
+			return prSectionNames(readPR(string(data))), nil
+		}
+		if os.IsNotExist(err) {
+			return sections["pr"], nil
+		}
+		return nil, err
+	case "ticket":
+		data, err := os.ReadFile(filepath.Join(dir, ".archio", "ticket.yaml"))
+		if err == nil {
+			return ticketSectionNames(readTicket(string(data))), nil
+		}
+		if os.IsNotExist(err) {
+			return sections["ticket"], nil
+		}
+		return nil, err
+	default:
+		return sections[key], nil
+	}
 }
 
 func headings(text string) map[string]struct{} {

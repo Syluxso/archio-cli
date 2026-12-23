@@ -30,6 +30,7 @@ Usage:
   archio [command]
 
 Available Commands:
+  compose     Ask for pr or ticket rules and render the protocol files
   draft       Print the brief that fills the archio files from this codebase
   health      Check the protocol files named in .archio/project.yaml
   help        Help about any command
@@ -307,3 +308,21 @@ topics: arch, audit, pr
 ```
 
 `archio howto pr` prints the branch pattern `<type>/<short-name>` and the sections Branch, What, Diagram, and NOTES.
+
+## compose
+
+`archio compose pr` writes `.archio/pr.yaml`. `archio compose ticket` writes `.archio/ticket.yaml`. The yaml is the source of truth. Types, sections, and movement rules are whatever you supply.
+
+Flags skip the questions:
+
+```text
+$ archio compose pr --from dev --into main --pattern '<type>/<short-name>' --type ship --section Summary --constraint 'no force push'
+wrote .archio/pr.yaml
+
+$ archio compose ticket --movement 'Backlog -> Build' --constraint 'a card moves only along these rows'
+wrote .archio/ticket.yaml
+```
+
+With no flags, `compose pr` asks: branch from, merge into, branch pattern, types, sections, and constraints. `compose ticket` asks for one movement rule per line and stops on an empty line, then asks for constraints.
+
+`archio compose render` writes `archio.pr.md` and `archio.ticket.md` from the yaml files that exist. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists, render adds the matching path. `archio health` then checks the sections named in the yaml.
