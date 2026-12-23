@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Syluxso/archio-cli/internal/project"
+)
+
+func run(t *testing.T, dir string, args ...string) (string, string, error) {
+	t.Helper()
+	t.Chdir(dir)
+	var out, errb bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errb)
+	root.SetArgs(args)
+	err := root.Execute()
+	return out.String(), errb.String(), err
+}
+
+func TestInitWritesProjectFile(t *testing.T) {
+	dir := t.TempDir()
+	out, errText, err := run(t, dir, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errText != "" {
+		t.Fatalf("stderr: %s", errText)
+	}
+	if !strings.Contains(out, "wrote .archio/project.yaml") {
+		t.Fatalf("stdout: %s", out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".archio", "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := project.Read(string(data))
+	got := map[string]string{}
+	for _, file := range p.Files {
+		got[file.Key] = file.Path
+	}
+	for key, path := range map[string]string{
+		"arch":     "archio.arch.md",
+		"audit":    "archio.audit.md",
+		"glossary": "archio.glossary.md",
+		"tests":    "archio.tests.example.md",
+	} {
+		if got[key] != path {
+			t.Fatalf("%s = %q", key, got[key])
+		}
+	}
+	if p.Examples != ".archio/examples" {
+		t.Fatalf("examples = %q", p.Examples)
+	}
+	example, err := os.ReadFile(filepath.Join(dir, ".archio", "examples", "archio.arch.example.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(example), "Invariants") {
+		t.Fatal("example missing Invariants")
+	}
+}
+
+func TestHealthMissingFileThenException(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := run(t, dir, "init"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, dir, "health")
+	if err == nil {
+		t.Fatal("health with missing files exited 0")
+	}
+	if !strings.Contains(out, "missing file arch: archio.arch.md") {
+		t.Fatalf("stdout: %s", out)
+	}
+	yamlPath := filepath.Join(dir, ".archio", "project.yaml")
+	data, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(string(data), "exceptions:\n  []", "exceptions:\n  - arch", 1)
+	if err := os.WriteFile(yamlPath, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	quiet, _, err := run(t, dir, "health")
+	if err == nil {
+		t.Fatal("other files are still missing")
+	}
+	if strings.Contains(quiet, "missing file arch:") {
+		t.Fatalf("arch was not silenced:\n%s", quiet)
+	}
+}
+
+func TestHealthMissingSectionThenException(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := run(t, dir, "init"); err != nil {
+		t.Fatal(err)
+	}
+	arch := "# archio.arch.md\n\n## Invariants\n\n1. One rule.\n"
+	if err := os.WriteFile(filepath.Join(dir, "archio.arch.md"), []byte(arch), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	yamlPath := filepath.Join(dir, ".archio", "project.yaml")
+	data, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(string(data), "exceptions:\n  []", "exceptions:\n  - audit\n  - glossary\n  - tests", 1)
+	if err := os.WriteFile(yamlPath, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, dir, "health")
+	if err == nil {
+		t.Fatal("expected a missing section")
+	}
+	if !strings.Contains(out, "missing section arch: Bird's-eye view") {
+		t.Fatalf("stdout: %s", out)
+	}
+	next = strings.Replace(next, "  - tests", "  - tests\n  - \"arch:Bird's-eye view\"", 1)
+	if err := os.WriteFile(yamlPath, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	quiet, _, err := run(t, dir, "health")
+	if err == nil {
+		t.Fatal("other sections are still missing")
+	}
+	if strings.Contains(quiet, "Bird's-eye view") {
+		t.Fatalf("section was not silenced:\n%s", quiet)
+	}
+}
+
+func TestIncludeNode(t *testing.T) {
+	dir := t.TempDir()
+	out, _, err := run(t, dir, "include", "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "wrote test/archio.architecture.test.js") {
+		t.Fatalf("stdout: %s", out)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "test", "archio.architecture.test.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "Starter architecture test for Node") {
+		t.Fatal("starter text missing")
+	}
+	again, _, err := run(t, dir, "include", "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(again, "node pack already present") {
+		t.Fatalf("stdout: %s", again)
+	}
+}
+
+func TestHowto(t *testing.T) {
+	dir := t.TempDir()
+	arch, _, err := run(t, dir, "howto", "arch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit, _, err := run(t, dir, "howto", "audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(arch, "archio.arch.md") || !strings.Contains(arch, "Invariants") {
+		t.Fatalf("arch howto: %s", arch)
+	}
+	for _, word := range []string{"Compliance", "Slop", "Questions"} {
+		if !strings.Contains(audit, word) {
+			t.Fatalf("audit howto missing %s: %s", word, audit)
+		}
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	dir := t.TempDir()
+	_, errText, err := run(t, dir, "include")
+	if err == nil || !strings.Contains(errText, "name a language") {
+		t.Fatalf("include: err=%v stderr=%s", err, errText)
+	}
+	_, errText, err = run(t, dir, "include", "python")
+	if err == nil || !strings.Contains(errText, "no language pack: python") {
+		t.Fatalf("python: err=%v stderr=%s", err, errText)
+	}
+	_, errText, err = run(t, dir, "howto")
+	if err == nil || !strings.Contains(errText, "topics: arch, audit") {
+		t.Fatalf("howto: err=%v stderr=%s", err, errText)
+	}
+	_, errText, err = run(t, dir, "nope")
+	if err == nil {
+		t.Fatal("unknown command exited 0")
+	}
+	var code silent
+	if errors.As(err, &code) {
+		t.Fatal("unknown command should not be a silent exit")
+	}
+}

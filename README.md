@@ -1,0 +1,222 @@
+# archio-cli
+
+Command line for the archio protocol.
+
+Binary name is `archio`. Module `github.com/Syluxso/archio-cli`.
+
+The protocol files in a project are `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, and `archio.tests.example.md`.
+
+Install (the binary name differs from the module name, so `go install` alone would produce `archio-cli`):
+
+```bash
+go build -o "$(go env GOPATH)/bin/archio" .
+```
+
+Go 1.26 or newer is required. Run the checks with `go test ./...`.
+
+## Commands
+
+```text
+$ archio
+Command line for the archio protocol
+
+Usage:
+  archio [command]
+
+Available Commands:
+  health      Check the protocol files named in .archio/project.yaml
+  help        Help about any command
+  howto       Print the rules for arch or audit
+  include     Copy a language starter into this directory
+  init        Create .archio and copy the protocol examples
+
+Flags:
+  -h, --help      help for archio
+  -v, --version   version for archio
+
+Use "archio [command] --help" for more information about a command.
+```
+
+```text
+$ archio --version
+archio version 0.1.0
+```
+
+An unknown command exits 1:
+
+```text
+$ archio nope
+error: unknown command "nope" for "archio"
+```
+
+`archio <command> --help` prints the longer text for that command.
+
+## init
+
+`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. It copies the protocol examples into `.archio/examples`. It does not write the protocol files into the project root.
+
+```text
+$ archio init
+wrote .archio/project.yaml
+wrote .archio/examples
+```
+
+A second run keeps the existing yaml and copies the examples again:
+
+```text
+$ archio init
+.archio/project.yaml already exists
+wrote .archio/examples
+```
+
+`.archio/project.yaml`:
+
+```yaml
+version: 1
+examples: .archio/examples
+files:
+  arch: archio.arch.md
+  audit: archio.audit.md
+  glossary: archio.glossary.md
+  tests: archio.tests.example.md
+exceptions:
+  []
+```
+
+The examples directory then holds:
+
+```text
+.archio/examples/archio.arch.example.md
+.archio/examples/archio.audit.example.md
+.archio/examples/archio.glossary.example.md
+.archio/examples/archio.tests.example.md
+```
+
+## health
+
+`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, or no project file.
+
+Before `init`:
+
+```text
+$ archio health
+missing .archio/project.yaml
+run archio init
+```
+
+After `init`, before the project files exist:
+
+```text
+$ archio health
+missing file arch: archio.arch.md
+missing file audit: archio.audit.md
+missing file glossary: archio.glossary.md
+missing file tests: archio.tests.example.md
+```
+
+When every file and section is present:
+
+```text
+$ archio health
+ok
+```
+
+A missing heading names the file key and the section:
+
+```text
+$ archio health
+missing section arch: Runtime shape
+```
+
+Required sections:
+
+| File | Sections |
+| --- | --- |
+| `archio.arch.md` | Bird's-eye view, Runtime shape, Module map, Invariants, Allowed dependencies, Where a new thing goes, Entrance points |
+| `archio.audit.md` | Compliance, Slop, Questions, Report |
+| `archio.tests.example.md` | What to check, How to keep it in sync |
+
+`archio.glossary.md` has no required sections. A `tests` path that does not end in `.md` is checked only as a file.
+
+Add an exception to silence one finding. The value is a file key, or `key:Section`:
+
+```yaml
+exceptions:
+  - tests
+  - "arch:Runtime shape"
+```
+
+`tests` hides every finding for that file. `"arch:Runtime shape"` hides that one section.
+
+## include
+
+`archio include <lang>` copies a language starter into the current directory. It does not replace a file that is already there.
+
+```text
+$ archio include node
+wrote test/archio.architecture.test.js
+```
+
+A second run prints:
+
+```text
+$ archio include node
+node pack already present
+```
+
+Errors exit 1:
+
+```text
+$ archio include
+name a language, for example: archio include node
+
+$ archio include python
+no language pack: python
+```
+
+## howto
+
+`archio howto <topic>` prints the rules for one topic. Topics are `arch` and `audit`.
+
+```text
+$ archio howto arch
+archio.arch.md is the file an agent loads on every turn.
+
+It stays short. It states only what a test or a review can check.
+When it and the architecture test disagree, the test is right and this file is fixed in the same change.
+
+Required sections:
+- Bird's-eye view
+- Runtime shape
+- Module map
+- Invariants
+- Allowed dependencies
+- Where a new thing goes
+- Entrance points
+
+Terms live in archio.glossary.md.
+How a pull request is judged lives in archio.audit.md.
+History lives in ADRs, not in this file.
+```
+
+```text
+$ archio howto audit
+archio.audit.md is how a pull request is judged against archio.arch.md.
+
+The auditor sees the diff, archio.arch.md, and archio.glossary.md.
+The auditor does not merge.
+
+Report only these three lists:
+- Compliance. The diff makes a rule in archio.arch.md false, or breaks a rule the tests enforce.
+- Slop. A tidy in this pull request that does not change what the product does.
+- Questions. A product question nobody has answered. Ask it. Do not guess.
+
+Required sections: Compliance, Slop, Questions, Report.
+```
+
+A missing or unknown topic exits 1:
+
+```text
+$ archio howto
+topics: arch, audit
+```
