@@ -12,7 +12,7 @@ One action the binary runs: `init`, `health`, `include`, `howto`, or `draft`.
 
 ## Protocol file
 
-One of `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, or `archio.tests.example.md` in the project root. `init` does not write these.
+One of `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, `archio.tests.example.md`, or `archio.pr.md`. `init` writes `archio.pr.md` when it is absent. `init` does not write the other four.
 
 ## Example
 

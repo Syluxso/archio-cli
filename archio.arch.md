@@ -14,7 +14,7 @@ When this file and the architecture test disagree, the test is right and this fi
 ```text
 archio <command>
   cmd/archio → cli.Execute → one cobra command
-    init    → write .archio/project.yaml if absent, copy embedded examples
+    init    → write .archio/project.yaml if absent, copy embedded examples, write archio.pr.md if absent
     health  → read project.yaml, check files and headings
     include → copy packs/<lang> into the current directory
     howto   → print the text for arch or audit
@@ -40,9 +40,10 @@ internal/bundle     the embedded examples and language packs.
 4. `health` exits 1 when `.archio/project.yaml` is missing, or when a listed file or required section is missing. It prints `ok` when every check passes.
 5. `include` does not replace a file that is already present.
 6. The only language pack is `node`, at `internal/bundle/packs/node`.
-7. `howto` accepts only `arch` and `audit`.
-8. `draft` prints a brief and does not write the four protocol files.
+7. `howto` accepts only `arch`, `audit`, and `pr`.
+8. `draft` prints a brief and does not write the protocol files.
 9. The `go.mod` require block lists only `github.com/spf13/cobra`.
+10. `init` and `include` write `archio.pr.md` when it is absent, and they do not replace it.
 
 ## Allowed dependencies
 

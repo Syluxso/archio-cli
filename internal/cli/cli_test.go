@@ -48,6 +48,7 @@ func TestInitWritesProjectFile(t *testing.T) {
 		"audit":    "archio.audit.md",
 		"glossary": "archio.glossary.md",
 		"tests":    "archio.tests.example.md",
+		"pr":       "archio.pr.md",
 	} {
 		if got[key] != path {
 			t.Fatalf("%s = %q", key, got[key])
@@ -96,6 +97,11 @@ func TestHealthPassListsEachCheck(t *testing.T) {
 		"section arch: Bird's-eye view ok",
 		"file glossary: archio.glossary.md ok",
 		"section tests: How to keep it in sync ok",
+		"file pr: archio.pr.md ok",
+		"section pr: Branch ok",
+		"section pr: What ok",
+		"section pr: Diagram ok",
+		"section pr: NOTES ok",
 	} {
 		if !strings.Contains(out, line) {
 			t.Fatalf("missing %q in:\n%s", line, out)
@@ -223,6 +229,15 @@ func TestHowto(t *testing.T) {
 			t.Fatalf("audit howto missing %s: %s", word, audit)
 		}
 	}
+	pr, _, err := run(t, dir, "howto", "pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"Branch", "What", "Diagram", "NOTES"} {
+		if !strings.Contains(pr, word) {
+			t.Fatalf("pr howto missing %s: %s", word, pr)
+		}
+	}
 }
 
 func TestUsageErrors(t *testing.T) {
@@ -236,7 +251,7 @@ func TestUsageErrors(t *testing.T) {
 		t.Fatalf("python: err=%v stderr=%s", err, errText)
 	}
 	_, errText, err = run(t, dir, "howto")
-	if err == nil || !strings.Contains(errText, "topics: arch, audit") {
+	if err == nil || !strings.Contains(errText, "topics: arch, audit, pr") {
 		t.Fatalf("howto: err=%v stderr=%s", err, errText)
 	}
 	_, errText, err = run(t, dir, "nope")

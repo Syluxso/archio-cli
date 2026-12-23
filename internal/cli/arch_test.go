@@ -237,6 +237,27 @@ func TestInitDoesNotWriteProtocolFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertProtocolFilesAbsent(t, dir, "rule 3: init wrote a protocol file")
+	pr := filepath.Join(dir, "archio.pr.md")
+	body, err := os.ReadFile(pr)
+	if err != nil {
+		t.Fatal("rule 10: init did not write archio.pr.md")
+	}
+	if !strings.Contains(string(body), "## Branch") {
+		t.Fatal("rule 10: archio.pr.md has no Branch section")
+	}
+	if err := os.WriteFile(pr, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, dir, "init"); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(kept) != "keep\n" {
+		t.Fatal("rule 10: init replaced archio.pr.md")
+	}
 }
 
 func TestDraftDoesNotWriteProtocolFiles(t *testing.T) {

@@ -17,9 +17,10 @@ var initCmd = &cobra.Command{
 	Long: `Create .archio in the current directory.
 
 init writes .archio/project.yaml when that file is absent. It copies the
-protocol examples into .archio/examples. It does not write the protocol
-files into the project root. A second run keeps the existing yaml and
-copies the examples again.`,
+protocol examples into .archio/examples. It writes archio.pr.md when that
+file is absent, and it does not replace it. It does not write the other
+protocol files into the project root. A second run keeps the existing
+yaml and copies the examples again.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir, err := os.Getwd()
@@ -49,6 +50,6 @@ copies the examples again.`,
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "wrote .archio/examples")
-		return nil
+		return seedPullRequest(cmd, dir)
 	},
 }

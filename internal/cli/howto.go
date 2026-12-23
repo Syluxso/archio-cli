@@ -39,25 +39,51 @@ Report only these three lists:
 Required sections: Compliance, Slop, Questions, Report.
 `
 
+const howtoPR = `archio.pr.md is the branch name and the pull request body.
+
+## Branch
+
+<type>/<short-name>
+
+type is feat, fix, or chore. short-name is lowercase words separated by hyphens.
+
+## What
+
+Bullets. One bullet for each change a reviewer can check.
+
+## Diagram
+
+Optional. A mermaid diagram when the change moves data or control between parts. Write None when there is no diagram.
+
+## NOTES
+
+Optional. Limits, follow-ups, and anything the diff does not show. Write None when there are no notes.
+
+Required sections: Branch, What, Diagram, NOTES.
+`
+
+const howtoTopicsLine = "topics: arch, audit, pr"
+
 var howtoText = map[string]string{
 	"arch":  howtoArch,
 	"audit": howtoAudit,
+	"pr":    howtoPR,
 }
 
 var howtoCmd = &cobra.Command{
 	Use:   "howto <topic>",
-	Short: "Print the rules for arch or audit",
+	Short: "Print the rules for arch, audit, or pr",
 	Long: `Print the rules for one topic.
 
-Topics are arch and audit.`,
+Topics are arch, audit, and pr.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) != 1 {
-			fmt.Fprintln(cmd.ErrOrStderr(), "topics: arch, audit")
+			fmt.Fprintln(cmd.ErrOrStderr(), howtoTopicsLine)
 			return exitSilent()
 		}
 		text, ok := howtoText[args[0]]
 		if !ok {
-			fmt.Fprintln(cmd.ErrOrStderr(), "topics: arch, audit")
+			fmt.Fprintln(cmd.ErrOrStderr(), howtoTopicsLine)
 			return exitSilent()
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), strings.TrimRight(text, "\n"))

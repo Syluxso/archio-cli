@@ -4,7 +4,7 @@ Command line for the archio protocol.
 
 Binary name is `archio`. Module `github.com/Syluxso/archio-cli`.
 
-The protocol files in a project are `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, and `archio.tests.example.md`.
+The protocol files in a project are `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, `archio.tests.example.md`, and `archio.pr.md`.
 
 The main package is `cmd/archio`, so `go install` names the binary `archio`:
 
@@ -33,7 +33,7 @@ Available Commands:
   draft       Print the brief that fills the archio files from this codebase
   health      Check the protocol files named in .archio/project.yaml
   help        Help about any command
-  howto       Print the rules for arch or audit
+  howto       Print the rules for arch, audit, or pr
   include     Copy a language starter into this directory
   init        Create .archio and copy the protocol examples
 
@@ -91,6 +91,7 @@ Write these files:
 - archio.audit.md
 - archio.glossary.md
 - archio.tests.example.md
+- archio.pr.md
 
 Take module names, entrances, and rules from this code. A rule in archio.arch.md has to be something archio health or a test can check.
 archio.glossary.md lists only terms this code uses. archio.audit.md stays the review procedure.
@@ -108,6 +109,7 @@ Run archio health. Edit the files until it prints ok.
 $ archio init
 wrote .archio/project.yaml
 wrote .archio/examples
+wrote archio.pr.md
 ```
 
 A second run keeps the existing yaml and copies the examples again:
@@ -128,6 +130,7 @@ files:
   audit: archio.audit.md
   glossary: archio.glossary.md
   tests: archio.tests.example.md
+  pr: archio.pr.md
 exceptions:
   []
 ```
@@ -139,7 +142,10 @@ The examples directory then holds:
 .archio/examples/archio.audit.example.md
 .archio/examples/archio.glossary.example.md
 .archio/examples/archio.tests.example.md
+.archio/examples/archio.pr.example.md
 ```
+
+`init` also writes `archio.pr.md` in the project root when that file is absent. It does not replace it. `include` does the same.
 
 ## health
 
@@ -161,6 +167,7 @@ missing file arch: archio.arch.md
 missing file audit: archio.audit.md
 missing file glossary: archio.glossary.md
 missing file tests: archio.tests.example.md
+missing file pr: archio.pr.md
 ```
 
 When every file and section is present, each check is one line and the last line is `ok`:
@@ -184,6 +191,11 @@ file glossary: archio.glossary.md ok
 file tests: archio.tests.example.md ok
 section tests: What to check ok
 section tests: How to keep it in sync ok
+file pr: archio.pr.md ok
+section pr: Branch ok
+section pr: What ok
+section pr: Diagram ok
+section pr: NOTES ok
 ok
 ```
 
@@ -206,6 +218,7 @@ Required sections:
 | `archio.arch.md` | Bird's-eye view, Runtime shape, Module map, Invariants, Allowed dependencies, Where a new thing goes, Entrance points |
 | `archio.audit.md` | Compliance, Slop, Questions, Report |
 | `archio.tests.example.md` | What to check, How to keep it in sync |
+| `archio.pr.md` | Branch, What, Diagram, NOTES |
 
 `archio.glossary.md` has no required sections. A `tests` path that does not end in `.md` is checked only as a file.
 
@@ -226,6 +239,7 @@ exceptions:
 ```text
 $ archio include node
 wrote test/archio.architecture.test.js
+wrote archio.pr.md
 ```
 
 A second run prints:
@@ -247,7 +261,7 @@ no language pack: python
 
 ## howto
 
-`archio howto <topic>` prints the rules for one topic. Topics are `arch` and `audit`.
+`archio howto <topic>` prints the rules for one topic. Topics are `arch`, `audit`, and `pr`.
 
 ```text
 $ archio howto arch
@@ -289,5 +303,7 @@ A missing or unknown topic exits 1:
 
 ```text
 $ archio howto
-topics: arch, audit
+topics: arch, audit, pr
 ```
+
+`archio howto pr` prints the branch pattern `<type>/<short-name>` and the sections Branch, What, Diagram, and NOTES.

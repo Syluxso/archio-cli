@@ -30,6 +30,7 @@ func Default() Project {
 			{Key: "audit", Path: "archio.audit.md"},
 			{Key: "glossary", Path: "archio.glossary.md"},
 			{Key: "tests", Path: "archio.tests.example.md"},
+			{Key: "pr", Path: "archio.pr.md"},
 		},
 	}
 }

@@ -17,7 +17,8 @@ var includeCmd = &cobra.Command{
 	Long: `Copy the named language pack into the current directory.
 
 include does not replace a file that is already there. The node pack
-writes test/archio.architecture.test.js. Other languages are not packed.`,
+writes test/archio.architecture.test.js. It also writes archio.pr.md when
+that file is absent. Other languages are not packed.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) != 1 || args[0] == "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), "name a language, for example: archio include node")
@@ -39,11 +40,11 @@ writes test/archio.architecture.test.js. Other languages are not packed.`,
 		}
 		if len(written) == 0 {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s pack already present\n", lang)
-			return nil
+		} else {
+			for _, file := range written {
+				fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", file)
+			}
 		}
-		for _, file := range written {
-			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", file)
-		}
-		return nil
+		return seedPullRequest(cmd, dir)
 	},
 }

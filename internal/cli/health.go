@@ -26,6 +26,7 @@ var sections = map[string][]string{
 	},
 	"audit": {"Compliance", "Slop", "Questions", "Report"},
 	"tests": {"What to check", "How to keep it in sync"},
+	"pr":    {"Branch", "What", "Diagram", "NOTES"},
 }
 
 var headingRE = regexp.MustCompile(`(?m)^##\s+(.+?)\s*$`)
@@ -35,7 +36,7 @@ var healthCmd = &cobra.Command{
 	Short: "Check the protocol files named in .archio/project.yaml",
 	Long: `Read .archio/project.yaml and check each listed file.
 
-For arch, audit, and a markdown tests file, health also checks the
+For arch, audit, pr, and a markdown tests file, health also checks the
 required headings. Each check is one line: "file … ok", "section … ok",
 or "skipped" when an exception silences it. A missing file or heading
 is a "missing" line. When nothing is missing, the last line is "ok"

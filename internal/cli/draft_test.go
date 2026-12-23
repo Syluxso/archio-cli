@@ -69,8 +69,9 @@ func TestDraftGoBrief(t *testing.T) {
 	if strings.Contains(out, "include node") {
 		t.Fatalf("go tree asked for node:\n%s", out)
 	}
-	if strings.Contains(out, "already exist") {
-		t.Fatalf("new tree said files exist:\n%s", out)
+	exist := out[strings.Index(out, "These files already exist:"):]
+	if !strings.Contains(exist, "archio.pr.md") || strings.Contains(exist, "archio.arch.md") {
+		t.Fatalf("exist line:\n%s", exist)
 	}
 }
 
@@ -92,7 +93,7 @@ func TestDraftNodeAndExistingFile(t *testing.T) {
 	if !strings.Contains(out, "Run archio include node.") {
 		t.Fatalf("stdout: %s", out)
 	}
-	if !strings.Contains(out, "These files already exist: archio.arch.md.") {
+	if !strings.Contains(out, "These files already exist: archio.arch.md, archio.pr.md.") {
 		t.Fatalf("stdout: %s", out)
 	}
 }
