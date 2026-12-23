@@ -1,6 +1,6 @@
-# Binaries
-archio
-archio.exe
+# Binaries built in the repository root
+/archio
+/archio.exe
 *.exe
 *.dll
 *.so
