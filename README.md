@@ -30,6 +30,7 @@ Usage:
   archio [command]
 
 Available Commands:
+  draft       Print the brief that fills the archio files from this codebase
   health      Check the protocol files named in .archio/project.yaml
   help        Help about any command
   howto       Print the rules for arch or audit
@@ -56,6 +57,48 @@ error: unknown command "nope" for "archio"
 ```
 
 `archio <command> --help` prints the longer text for that command.
+
+## draft
+
+`archio draft` prints a brief for an agent that writes the protocol files from this codebase. It does not write those files and it does not call a model.
+
+Before `init`:
+
+```text
+$ archio draft
+missing .archio/project.yaml
+run archio init
+```
+
+After `init`, when the tree has no source file:
+
+```text
+$ archio draft
+no codebase to read
+```
+
+When source files exist, the brief names the paths in `.archio/project.yaml`. A Node file adds `archio include node`. A protocol file that is already present is named, and the brief says to change only what the code contradicts. The brief ends with `archio health`.
+
+```text
+$ archio draft
+Build the archio files from this codebase.
+
+Read the tree. Skip .git, .archio, vendor, and node_modules.
+Read .archio/examples for the section shape only. Names in those examples are not this repository.
+
+Write these files:
+- archio.arch.md
+- archio.audit.md
+- archio.glossary.md
+- archio.tests.example.md
+
+Take module names, entrances, and rules from this code. A rule in archio.arch.md has to be something archio health or a test can check.
+archio.glossary.md lists only terms this code uses. archio.audit.md stays the review procedure.
+
+Run archio include node.
+
+Run archio health. Edit the files until it prints ok.
+```
 
 ## init
 

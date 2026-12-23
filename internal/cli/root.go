@@ -30,7 +30,7 @@ var root = &cobra.Command{
 
 func init() {
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(initCmd, healthCmd, includeCmd, howtoCmd)
+	root.AddCommand(initCmd, healthCmd, includeCmd, howtoCmd, draftCmd)
 }
 
 // Execute runs the root command. A command that already printed its result
