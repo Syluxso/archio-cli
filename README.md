@@ -6,10 +6,16 @@ Binary name is `archio`. Module `github.com/Syluxso/archio-cli`.
 
 The protocol files in a project are `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, and `archio.tests.example.md`.
 
-Install (the binary name differs from the module name, so `go install` alone would produce `archio-cli`):
+The main package is `cmd/archio`, so `go install` names the binary `archio`:
 
 ```bash
-go build -o "$(go env GOPATH)/bin/archio" .
+go install github.com/Syluxso/archio-cli/cmd/archio@latest
+```
+
+From a checkout of this repository:
+
+```bash
+go install ./cmd/archio
 ```
 
 Go 1.26 or newer is required. Run the checks with `go test ./...`.
