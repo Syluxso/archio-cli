@@ -4,7 +4,7 @@ The only terms this command uses. Use these words.
 
 ## Command
 
-One action the binary runs: `init`, `health`, `include`, `howto`, `draft`, or `compose`.
+One action the binary runs: `init`, `health`, `include`, `howto`, `draft`, `compose`, or `audit`.
 
 ## Project file
 

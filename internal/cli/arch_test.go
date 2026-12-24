@@ -37,7 +37,7 @@ var mayUse = map[string][]string{
 	"internal/bundle":  {},
 }
 
-var productCommands = []string{"compose", "draft", "health", "howto", "include", "init"}
+var productCommands = []string{"audit", "compose", "draft", "health", "howto", "include", "init"}
 
 var protocolFiles = []string{
 	"archio.arch.md",
@@ -335,11 +335,6 @@ func moduleOf(rel string) string {
 	}
 }
 
-func isStdlib(path string) bool {
-	first, _, _ := strings.Cut(path, "/")
-	return !strings.Contains(first, ".")
-}
-
 func goFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var files []string
@@ -405,31 +400,6 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
-}
-
-func directRequires(text string) []string {
-	var got []string
-	inBlock := false
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		switch {
-		case line == "require (":
-			inBlock = true
-		case inBlock && line == ")":
-			inBlock = false
-		case strings.HasPrefix(line, "require ") && !inBlock:
-			fields := strings.Fields(line)
-			if len(fields) >= 2 && !strings.Contains(line, "indirect") {
-				got = append(got, fields[1])
-			}
-		case inBlock && line != "" && !strings.HasPrefix(line, "//") && !strings.Contains(line, "indirect"):
-			fields := strings.Fields(line)
-			if len(fields) > 0 {
-				got = append(got, fields[0])
-			}
-		}
-	}
-	return got
 }
 
 func keys(set map[string]struct{}) []string {

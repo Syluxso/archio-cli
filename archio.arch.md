@@ -20,6 +20,7 @@ archio <command>
     howto   → print the text for arch or audit
     draft   → scan the tree and print a brief
     compose → write .archio/pr.yaml or .archio/ticket.yaml, then render the markdown
+    audit   → read the protocol files and the current change, then print three lists
 ```
 
 A command that already printed its result returns a silent error. `Execute` does not add `error:` to that result. Any other error is printed on stderr as `error:` and the process exits 1.
@@ -36,7 +37,7 @@ internal/bundle     the embedded examples and language packs.
 ## Invariants
 
 1. The only `main` package is `cmd/archio`.
-2. `root` registers `init`, `health`, `include`, `howto`, `draft`, and `compose`, and no other command.
+2. `root` registers `init`, `health`, `include`, `howto`, `draft`, `compose`, and `audit`, and no other command.
 3. `init` does not write `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, or `archio.tests.example.md` into the project root.
 4. `health` exits 1 when `.archio/project.yaml` is missing, or when a listed file or required section is missing. It prints `ok` when every check passes.
 5. `include` does not replace a file that is already present.
@@ -68,4 +69,4 @@ The standard library is allowed in every module.
 
 ## Entrance points
 
-Work starts only as one of these commands: `init`, `health`, `include`, `howto`, `draft`, `compose`. `archio` with no command, `-h`, and `-v` print help or the version and do not change files. The embedded examples and packs do nothing until `init` or `include` copies them.
+Work starts only as one of these commands: `init`, `health`, `include`, `howto`, `draft`, `compose`, `audit`. `archio` with no command, `-h`, and `-v` print help or the version and do not change files. The embedded examples and packs do nothing until `init` or `include` copies them.

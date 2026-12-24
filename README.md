@@ -30,6 +30,7 @@ Usage:
   archio [command]
 
 Available Commands:
+  audit       Print compliance, slop, and questions for the current change
   compose     Ask for pr or ticket rules and render the protocol files
   draft       Print the brief that fills the archio files from this codebase
   health      Check the protocol files named in .archio/project.yaml
@@ -326,3 +327,9 @@ wrote .archio/ticket.yaml
 With no flags, `compose pr` asks: branch from, merge into, branch pattern, types, sections, and constraints. Each question shows a default in brackets. Press enter to keep it, or type a replacement. The defaults are `main`, `main`, `{type}/{ticket-id}-{slug}`, `feat, fix, chore`, and `What, Diagram, NOTES`. Constraints default to none. `compose ticket` asks for one movement rule per line. Press enter on the first line to keep `Backlog -> Build` and `Build -> Done`. A typed line replaces those defaults. Constraints default to none.
 
 `archio compose render` writes `archio.pr.md` and `archio.ticket.md` from the yaml files that exist. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists, render adds the matching path. `archio health` then checks the sections named in the yaml.
+
+## audit
+
+`archio audit` reads the protocol files and the current change. It prints Compliance, Slop, and Questions. A clean change ends with `ok` and exits 0. A finding exits 1 and names the numbered rule. The command does not edit files and does not read tickets.
+
+In a git repository the change is `git status`. Outside git, the command reads the tree. It checks a numbered rule only when that rule's own words say what to measure, such as the only `main` package or the only direct module in `go.mod`.
