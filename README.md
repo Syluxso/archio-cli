@@ -81,6 +81,8 @@ no codebase to read
 
 When source files exist, the brief names the paths in `.archio/project.yaml`. A Node file adds `archio include node`. A protocol file that is already present is named, and the brief says to change only what the code contradicts. The brief ends with `archio health`.
 
+In this repository the files already exist and a Node file is present:
+
 ```text
 $ archio draft
 Build the archio files from this codebase.
@@ -98,6 +100,8 @@ Write these files:
 Take module names, entrances, and rules from this code. A rule in archio.arch.md has to be something archio health or a test can check.
 archio.glossary.md lists only terms this code uses. archio.audit.md stays the review procedure.
 
+These files already exist: archio.arch.md, archio.audit.md, archio.glossary.md, archio.tests.example.md, archio.pr.md. Read them and change only what the code contradicts.
+
 Run archio include node.
 
 Run archio health. Edit the files until it prints ok.
@@ -105,7 +109,7 @@ Run archio health. Edit the files until it prints ok.
 
 ## init
 
-`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. It copies the protocol examples into `.archio/examples`. It does not write the protocol files into the project root.
+`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. It copies the protocol examples into `.archio/examples`. It writes `archio.pr.md` when that file is absent, and it does not replace it. It does not write the other protocol files into the project root.
 
 ```text
 $ archio init
@@ -147,11 +151,11 @@ The examples directory then holds:
 .archio/examples/archio.pr.example.md
 ```
 
-`init` also writes `archio.pr.md` in the project root when that file is absent. It does not replace it. `include` does the same.
+A second `init` does not print `wrote archio.pr.md` when that file is already present. `include` writes `archio.pr.md` the same way: only when the file is absent.
 
 ## health
 
-`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, or no project file.
+`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, `pr`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, or no project file.
 
 Before `init`:
 
@@ -161,7 +165,7 @@ missing .archio/project.yaml
 run archio init
 ```
 
-After `init`, before the project files exist:
+After `init`, `archio.pr.md` is present. The other protocol files are still missing:
 
 ```text
 $ archio health
@@ -169,7 +173,11 @@ missing file arch: archio.arch.md
 missing file audit: archio.audit.md
 missing file glossary: archio.glossary.md
 missing file tests: archio.tests.example.md
-missing file pr: archio.pr.md
+file pr: archio.pr.md ok
+section pr: Branch ok
+section pr: What ok
+section pr: Diagram ok
+section pr: NOTES ok
 ```
 
 When every file and section is present, each check is one line and the last line is `ok`:
@@ -224,6 +232,8 @@ Required sections:
 
 `archio.glossary.md` has no required sections. A `tests` path that does not end in `.md` is checked only as a file.
 
+When `.archio/pr.yaml` exists, the `pr` headings come from that file. When `.archio/ticket.yaml` exists, the `ticket` headings come from that file. The table above is the list when those yaml files are absent.
+
 Add an exception to silence one finding. The value is a file key, or `key:Section`:
 
 ```yaml
@@ -241,8 +251,9 @@ exceptions:
 ```text
 $ archio include node
 wrote test/archio.architecture.test.js
-wrote archio.pr.md
 ```
+
+When `archio.pr.md` is absent, the same command also prints `wrote archio.pr.md`. It does not replace that file.
 
 A second run prints:
 
@@ -308,11 +319,34 @@ $ archio howto
 topics: arch, audit, pr
 ```
 
-`archio howto pr` prints the branch pattern `{type}/{ticket-id}-{slug}` and the sections Branch, What, Diagram, and NOTES.
+```text
+$ archio howto pr
+archio.pr.md is the branch name and the pull request body.
+
+## Branch
+
+{type}/{ticket-id}-{slug}
+
+type is feat, fix, or chore. ticket-id is the ticket key. slug is lowercase words separated by hyphens.
+
+## What
+
+Bullets. One bullet for each change a reviewer can check.
+
+## Diagram
+
+Optional. A mermaid diagram when the change moves data or control between parts. Write None when there is no diagram.
+
+## NOTES
+
+Optional. Limits, follow-ups, and anything the diff does not show. Write None when there are no notes.
+
+Required sections: Branch, What, Diagram, NOTES.
+```
 
 ## compose
 
-`archio compose pr` writes `.archio/pr.yaml`. `archio compose ticket` writes `.archio/ticket.yaml`. The yaml is the source of truth. Types, sections, and movement rules are whatever you supply.
+`archio compose pr` writes `.archio/pr.yaml`. `archio compose ticket` writes `.archio/ticket.yaml`. The yaml is the source of truth. A typed answer replaces the default. Press enter to keep the default.
 
 Flags skip the questions:
 
@@ -324,12 +358,62 @@ $ archio compose ticket --movement 'Backlog -> Build' --constraint 'a card moves
 wrote .archio/ticket.yaml
 ```
 
-With no flags, `compose pr` asks: branch from, merge into, branch pattern, types, sections, and constraints. Each question shows a default in brackets. Press enter to keep it, or type a replacement. The defaults are `main`, `main`, `{type}/{ticket-id}-{slug}`, `feat, fix, chore`, and `What, Diagram, NOTES`. Constraints default to none. `compose ticket` asks for one movement rule per line. Press enter on the first line to keep `Backlog -> Build` and `Build -> Done`. A typed line replaces those defaults. Constraints default to none.
+With no flags, `compose pr` asks six questions. Each question shows a default in brackets. Press enter to keep it, or type a replacement.
+
+```text
+$ archio compose pr
+Branch from [main]:
+Merge into [main]:
+Branch pattern [{type}/{ticket-id}-{slug}]:
+Types, comma-separated [feat, fix, chore]:
+Sections, comma-separated [What, Diagram, NOTES]:
+Constraints, comma-separated [none]:
+wrote .archio/pr.yaml
+```
+
+`compose ticket` asks for one movement rule per line. Press enter on the first line to keep `Backlog -> Build` and `Build -> Done`. A typed line replaces those defaults. An empty line ends the list. Constraints default to none.
+
+Flags do not fill a value you omit. `--from`, `--into`, and `--pattern` are required together. A flag run that omits them exits 1:
+
+```text
+$ archio compose pr --type ship
+from, into, and pattern are required
+```
 
 `archio compose render` writes `archio.pr.md` and `archio.ticket.md` from the yaml files that exist. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists, render adds the matching path. `archio health` then checks the sections named in the yaml.
 
+When neither yaml file exists:
+
+```text
+$ archio compose render
+missing .archio/pr.yaml
+missing .archio/ticket.yaml
+```
+
 ## audit
 
-`archio audit` reads the protocol files and the current change. It prints Compliance, Slop, and Questions. A clean change ends with `ok` and exits 0. A finding exits 1 and names the numbered rule. The command does not edit files and does not read tickets.
+`archio audit` reads the protocol files and the current change. It prints three lists. It does not edit files and it does not read tickets.
 
-In a git repository the change is `git status`. Outside git, the command reads the tree. It checks a numbered rule only when that rule's own words say what to measure, such as the only `main` package or the only direct module in `go.mod`.
+Compliance names a numbered rule the change makes false, or an allowed-use row it breaks. Slop names a new file the protocol does not ask for, when `archio.audit.md` asks about files. Questions names a new heading that `archio.glossary.md` does not define, when the audit file asks that question.
+
+In a git repository the change is `git status`. Outside git, the command reads the tree and checks numbered rules only.
+
+Before `init`:
+
+```text
+$ archio audit
+missing .archio/project.yaml
+run archio init
+```
+
+A clean change prints the three headings and ends with `ok`. Exit 0:
+
+```text
+$ archio audit
+## Compliance
+## Slop
+## Questions
+ok
+```
+
+A finding exits 1. The last line is not `ok`. The finding names the numbered rule, the file, or the heading.
