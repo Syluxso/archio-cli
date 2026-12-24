@@ -35,7 +35,8 @@ var composePRCmd = &cobra.Command{
 
 Questions, in order: branch from, merge into, branch pattern, types,
 sections, constraints. Each question shows its default in brackets.
-Press enter to keep that default, or type a replacement. Types, sections,
+Press enter to keep that default, or type a replacement. The types
+question is skipped when the pattern has no {type}. Types, sections,
 and constraints are comma-separated. The constraints default is none.
 
 Flags: --from, --into, --pattern, --type, --section, --constraint.
@@ -194,9 +195,13 @@ func prDocFrom(cmd *cobra.Command) (prDoc, error) {
 	if err != nil {
 		return prDoc{}, err
 	}
-	types, err := ask(fmt.Sprintf("Types, comma-separated [%s]:", strings.Join(defaultPR.Types, ", ")))
-	if err != nil {
-		return prDoc{}, err
+	pattern = answerOr(pattern, defaultPR.Pattern)
+	types := ""
+	if strings.Contains(pattern, "{type}") {
+		types, err = ask(fmt.Sprintf("Types, comma-separated [%s]:", strings.Join(defaultPR.Types, ", ")))
+		if err != nil {
+			return prDoc{}, err
+		}
 	}
 	sections, err := ask(fmt.Sprintf("Sections, comma-separated [%s]:", strings.Join(defaultPR.Sections, ", ")))
 	if err != nil {
@@ -209,8 +214,8 @@ func prDocFrom(cmd *cobra.Command) (prDoc, error) {
 	doc := prDoc{
 		From:        answerOr(from, defaultPR.From),
 		Into:        answerOr(into, defaultPR.Into),
-		Pattern:     answerOr(pattern, defaultPR.Pattern),
-		Types:       listOr(types, defaultPR.Types),
+		Pattern:     pattern,
+		Types:       typesFor(pattern, types),
 		Sections:    listOr(sections, defaultPR.Sections),
 		Constraints: listOr(constraints, nil),
 	}
@@ -401,6 +406,13 @@ func renderTicketMarkdown(doc ticketDoc) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func typesFor(pattern, answer string) []string {
+	if !strings.Contains(pattern, "{type}") {
+		return nil
+	}
+	return listOr(answer, defaultPR.Types)
 }
 
 func answerOr(got, fallback string) string {

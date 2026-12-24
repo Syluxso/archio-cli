@@ -60,6 +60,7 @@ func TestDraftGoBrief(t *testing.T) {
 		"- archio.glossary.md",
 		"- archio.tests.example.md",
 		"A rule in archio.arch.md",
+		"The main language is Go. No pack exists for Go.",
 		"Run archio health.",
 	} {
 		if !strings.Contains(out, line) {
@@ -69,9 +70,11 @@ func TestDraftGoBrief(t *testing.T) {
 	if strings.Contains(out, "include node") {
 		t.Fatalf("go tree asked for node:\n%s", out)
 	}
-	exist := out[strings.Index(out, "These files already exist:"):]
-	if !strings.Contains(exist, "archio.pr.md") || strings.Contains(exist, "archio.arch.md") {
-		t.Fatalf("exist line:\n%s", exist)
+	keepAt := strings.Index(out, "Keep these files")
+	keepEnd := strings.Index(out[keepAt:], "\n\n")
+	keep := out[keepAt : keepAt+keepEnd]
+	if !strings.Contains(keep, "archio.pr.md") || strings.Contains(keep, "archio.arch.md") {
+		t.Fatalf("keep block:\n%s", keep)
 	}
 }
 
@@ -93,7 +96,10 @@ func TestDraftNodeAndExistingFile(t *testing.T) {
 	if !strings.Contains(out, "Run archio include node.") {
 		t.Fatalf("stdout: %s", out)
 	}
-	if !strings.Contains(out, "These files already exist: archio.arch.md, archio.pr.md.") {
+	if !strings.Contains(out, "Keep these files. Do not rename their headings. Add a project.yaml headings: line instead:") {
+		t.Fatalf("stdout: %s", out)
+	}
+	if !strings.Contains(out, "- archio.arch.md") || !strings.Contains(out, "- archio.pr.md") {
 		t.Fatalf("stdout: %s", out)
 	}
 }

@@ -12,7 +12,7 @@ The test is the source of truth. When archio.arch.md and the test disagree, the 
 - `include` does not replace an existing file, and the only pack is `node`.
 - `howto` accepts only `arch`, `audit`, and `pr`.
 - `draft` does not write the protocol files.
-- `init` and `include` write `archio.pr.md` when it is absent, and they do not replace it.
+- `init` and `include` write the mapped pr file when it is absent, and they do not replace it.
 - `go.mod` requires only `github.com/spf13/cobra`.
 - Every numbered rule in archio.arch.md.
 

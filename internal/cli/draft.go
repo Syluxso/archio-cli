@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Syluxso/archio-cli/internal/bundle"
 	"github.com/Syluxso/archio-cli/internal/project"
 )
 
@@ -18,14 +19,6 @@ var skipDirs = map[string]struct{}{
 	".archio":      {},
 	"vendor":       {},
 	"node_modules": {},
-}
-
-// sourceExt marks a file as code. Markdown, yaml, and config do not count.
-var sourceExt = map[string]struct{}{
-	".c": {}, ".cc": {}, ".cpp": {}, ".cs": {}, ".go": {}, ".h": {}, ".hh": {},
-	".hpp": {}, ".java": {}, ".js": {}, ".jsx": {}, ".kt": {}, ".kts": {},
-	".mjs": {}, ".cjs": {}, ".php": {}, ".py": {}, ".rb": {}, ".rs": {},
-	".scala": {}, ".swift": {}, ".ts": {}, ".tsx": {},
 }
 
 var nodeExt = map[string]struct{}{
@@ -62,22 +55,23 @@ exits 1.`,
 			return err
 		}
 		p := project.Read(string(data))
-		node, found, err := codebase(dir)
+		counts, err := codebase(dir)
 		if err != nil {
 			return err
 		}
-		if !found {
+		if len(counts) == 0 {
 			fmt.Fprintln(out, "no codebase to read")
 			return nil
 		}
-		fmt.Fprintln(out, strings.TrimRight(draftBrief(dir, p, node), "\n"))
+		fmt.Fprintln(out, strings.TrimRight(draftBrief(dir, p, counts), "\n"))
 		return nil
 	},
 }
 
-// codebase reports whether dir holds source, and whether any of it is Node.
-func codebase(dir string) (node bool, found bool, err error) {
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+// codebase counts source files by language name.
+func codebase(dir string) (map[string]int, error) {
+	counts := map[string]int{}
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -89,44 +83,110 @@ func codebase(dir string) (node bool, found bool, err error) {
 			}
 			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if _, ok := sourceExt[ext]; !ok {
+		lang, ok := languageOf(strings.ToLower(filepath.Ext(entry.Name())))
+		if !ok {
 			return nil
 		}
-		found = true
-		if _, ok := nodeExt[ext]; ok {
-			node = true
-		}
+		counts[lang]++
 		return nil
 	})
-	return node, found, err
+	return counts, err
 }
 
-func draftBrief(dir string, p project.Project, node bool) string {
+func languageOf(ext string) (string, bool) {
+	if _, ok := nodeExt[ext]; ok {
+		return "Node", true
+	}
+	switch ext {
+	case ".go":
+		return "Go", true
+	case ".py":
+		return "Python", true
+	case ".c", ".h":
+		return "C", true
+	case ".cc", ".cpp", ".hh", ".hpp":
+		return "C++", true
+	case ".cs":
+		return "C#", true
+	case ".java":
+		return "Java", true
+	case ".kt", ".kts":
+		return "Kotlin", true
+	case ".php":
+		return "PHP", true
+	case ".rb":
+		return "Ruby", true
+	case ".rs":
+		return "Rust", true
+	case ".scala":
+		return "Scala", true
+	case ".swift":
+		return "Swift", true
+	default:
+		return "", false
+	}
+}
+
+func mainLanguage(counts map[string]int) string {
+	best := ""
+	n := 0
+	for name, count := range counts {
+		if count > n || (count == n && (best == "" || name < best)) {
+			best = name
+			n = count
+		}
+	}
+	return best
+}
+
+func packName(lang string) string {
+	switch lang {
+	case "Node":
+		return "node"
+	default:
+		return strings.ToLower(lang)
+	}
+}
+
+func draftBrief(dir string, p project.Project, counts map[string]int) string {
 	var b strings.Builder
 	b.WriteString("Build the archio files from this codebase.\n\n")
 	b.WriteString("Read the tree. Skip .git, .archio, vendor, and node_modules.\n")
 	b.WriteString("Read .archio/examples for the section shape only. Names in those examples are not this repository.\n\n")
-	b.WriteString("Write these files:\n")
+	var missing, have []string
 	for _, file := range p.Files {
-		fmt.Fprintf(&b, "- %s\n", file.Path)
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(file.Path))); err == nil {
+			have = append(have, file.Path)
+		} else {
+			missing = append(missing, file.Path)
+		}
+	}
+	if len(missing) > 0 {
+		b.WriteString("Write these files:\n")
+		for _, path := range missing {
+			fmt.Fprintf(&b, "- %s\n", path)
+		}
+	}
+	if len(have) > 0 {
+		if len(missing) > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Keep these files. Do not rename their headings. Add a project.yaml headings: line instead:\n")
+		for _, path := range have {
+			fmt.Fprintf(&b, "- %s\n", path)
+		}
 	}
 	arch := filePath(p, "arch", "archio.arch.md")
 	glossary := filePath(p, "glossary", "archio.glossary.md")
 	audit := filePath(p, "audit", "archio.audit.md")
 	fmt.Fprintf(&b, "\nTake module names, entrances, and rules from this code. A rule in %s has to be something archio health or a test can check.\n", arch)
 	fmt.Fprintf(&b, "%s lists only terms this code uses. %s stays the review procedure.\n", glossary, audit)
-	var have []string
-	for _, file := range p.Files {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(file.Path))); err == nil {
-			have = append(have, file.Path)
-		}
-	}
-	if len(have) > 0 {
-		fmt.Fprintf(&b, "\nThese files already exist: %s. Read them and change only what the code contradicts.\n", strings.Join(have, ", "))
-	}
-	if node {
-		b.WriteString("\nRun archio include node.\n")
+	lang := mainLanguage(counts)
+	pack := packName(lang)
+	if _, err := fs.Stat(bundle.FS, "packs/"+pack); err == nil {
+		fmt.Fprintf(&b, "\nThe main language is %s.\nRun archio include %s.\n", lang, pack)
+	} else {
+		fmt.Fprintf(&b, "\nThe main language is %s. No pack exists for %s.\n", lang, lang)
 	}
 	b.WriteString("\nRun archio health. Edit the files until it prints ok.\n")
 	return b.String()

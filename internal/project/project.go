@@ -12,12 +12,23 @@ type File struct {
 	Path string
 }
 
+// Alias maps a required heading to the heading a repository already uses.
+type Alias struct {
+	Key  string
+	Want string
+	Have string
+}
+
 // Project is the yaml init writes.
 type Project struct {
 	Version    int
 	Examples   string
+	ModuleRoot string
 	Files      []File
 	Exceptions []string
+	Headings   []Alias
+	Checks     []string
+	TermsFrom  []string
 }
 
 // Default is the project init writes when no yaml exists yet.
@@ -40,8 +51,11 @@ func Write(p Project) string {
 	lines := []string{
 		"version: " + strconv.Itoa(p.Version),
 		"examples: " + p.Examples,
-		"files:",
 	}
+	if p.ModuleRoot != "" {
+		lines = append(lines, "module_root: "+p.ModuleRoot)
+	}
+	lines = append(lines, "files:")
 	for _, file := range p.Files {
 		lines = append(lines, "  "+file.Key+": "+file.Path)
 	}
@@ -53,7 +67,26 @@ func Write(p Project) string {
 			lines = append(lines, "  - "+quote(item))
 		}
 	}
+	if len(p.Headings) > 0 {
+		lines = append(lines, "headings:")
+		for _, item := range p.Headings {
+			lines = append(lines, "  - "+quote(item.Key+":"+item.Want+"="+item.Have))
+		}
+	}
+	lines = append(lines, writeNames("checks", p.Checks)...)
+	lines = append(lines, writeNames("terms_from", p.TermsFrom)...)
 	return strings.Join(lines, "\n") + "\n"
+}
+
+func writeNames(key string, values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	lines := []string{key + ":"}
+	for _, value := range values {
+		lines = append(lines, "  - "+quote(value))
+	}
+	return lines
 }
 
 // Read parses the yaml subset Write emits. A line it does not know is ignored.
@@ -66,11 +99,8 @@ func Read(text string) Project {
 			continue
 		}
 		switch line {
-		case "files:":
-			section = "files"
-			continue
-		case "exceptions:":
-			section = "exceptions"
+		case "files:", "exceptions:", "headings:", "checks:", "terms_from:":
+			section = strings.TrimSuffix(line, ":")
 			continue
 		}
 		switch section {
@@ -92,6 +122,27 @@ func Read(text string) Project {
 			if item != "" {
 				p.Exceptions = append(p.Exceptions, unquote(item))
 			}
+		case "headings":
+			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+			key, rest, ok := strings.Cut(item, ":")
+			want, have, ok2 := strings.Cut(rest, "=")
+			if !ok || !ok2 {
+				continue
+			}
+			key, want, have = strings.TrimSpace(key), strings.TrimSpace(want), strings.TrimSpace(have)
+			if key != "" && want != "" && have != "" {
+				p.Headings = append(p.Headings, Alias{Key: key, Want: want, Have: have})
+			}
+		case "checks":
+			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+			if item != "" && item != "[]" {
+				p.Checks = append(p.Checks, item)
+			}
+		case "terms_from":
+			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+			if item != "" && item != "[]" {
+				p.TermsFrom = append(p.TermsFrom, item)
+			}
 		default:
 			key, value, ok := strings.Cut(line, ":")
 			if !ok {
@@ -107,6 +158,8 @@ func Read(text string) Project {
 				}
 			case "examples":
 				p.Examples = value
+			case "module_root":
+				p.ModuleRoot = value
 			}
 		}
 	}
@@ -150,3 +203,15 @@ func unquote(value string) string {
 
 // Norm is the comparison form of a heading or an exception id.
 func Norm(value string) string { return norm(value) }
+
+// Heading returns the repository heading for a required heading.
+// With no alias, it returns want.
+func Heading(p Project, key, want string) string {
+	need := norm(key + ":" + want)
+	for _, item := range p.Headings {
+		if norm(item.Key+":"+item.Want) == need && item.Have != "" {
+			return item.Have
+		}
+	}
+	return want
+}

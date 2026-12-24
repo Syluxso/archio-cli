@@ -129,6 +129,32 @@ func TestImportsStayInsideTheAllowedUseTable(t *testing.T) {
 	}
 }
 
+func TestParseAllowedUseMatchesTheArchitectureTable(t *testing.T) {
+	root := moduleRoot(t)
+	text := string(readFile(t, filepath.Join(root, "archio.arch.md")))
+	got := parseAllowedUse(text, "Allowed dependencies", "")
+	if len(got) != len(mayUse) {
+		t.Fatalf("rows %d, want %d", len(got), len(mayUse))
+	}
+	for mod, want := range mayUse {
+		row, ok := got[mod]
+		if !ok {
+			t.Fatalf("missing row %s", mod)
+		}
+		var have []string
+		for _, item := range row.Allow {
+			if strings.Contains(item, ".") {
+				have = append(have, item)
+			} else {
+				have = append(have, modulePath+"/"+item)
+			}
+		}
+		if strings.Join(have, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s allow %v, want %v", mod, have, want)
+		}
+	}
+}
+
 func TestTheAllowedUseTableNamesEveryModule(t *testing.T) {
 	root := moduleRoot(t)
 	real := map[string]struct{}{}

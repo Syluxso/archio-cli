@@ -80,7 +80,6 @@ func TestComposePRPrompts(t *testing.T) {
 		"dev",
 		"main",
 		"work/<name>",
-		"alpha, beta",
 		"Story",
 		"",
 	}, "\n") + "\n"))
@@ -94,7 +93,7 @@ func TestComposePRPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(body)
-	if !strings.Contains(text, "alpha") || !strings.Contains(text, "Story") || strings.Contains(text, "constraints:") {
+	if !strings.Contains(text, "Story") || strings.Contains(text, "types:") || strings.Contains(text, "constraints:") {
 		t.Fatalf("yaml:\n%s", text)
 	}
 }

@@ -79,9 +79,9 @@ $ archio draft
 no codebase to read
 ```
 
-When source files exist, the brief names the paths in `.archio/project.yaml`. A Node file adds `archio include node`. A protocol file that is already present is named, and the brief says to change only what the code contradicts. The brief ends with `archio health`.
+When source files exist, the brief splits missing paths and paths that already exist. It names the main language. It says `archio include <pack>` only when a pack exists for that language. The brief ends with `archio health`. It still writes nothing.
 
-In this repository the files already exist and a Node file is present:
+In this repository the protocol files already exist and the main language is Go:
 
 ```text
 $ archio draft
@@ -90,7 +90,7 @@ Build the archio files from this codebase.
 Read the tree. Skip .git, .archio, vendor, and node_modules.
 Read .archio/examples for the section shape only. Names in those examples are not this repository.
 
-Write these files:
+Keep these files. Do not rename their headings. Add a project.yaml headings: line instead:
 - archio.arch.md
 - archio.audit.md
 - archio.glossary.md
@@ -100,16 +100,14 @@ Write these files:
 Take module names, entrances, and rules from this code. A rule in archio.arch.md has to be something archio health or a test can check.
 archio.glossary.md lists only terms this code uses. archio.audit.md stays the review procedure.
 
-These files already exist: archio.arch.md, archio.audit.md, archio.glossary.md, archio.tests.example.md, archio.pr.md. Read them and change only what the code contradicts.
-
-Run archio include node.
+The main language is Go. No pack exists for Go.
 
 Run archio health. Edit the files until it prints ok.
 ```
 
 ## init
 
-`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. It copies the protocol examples into `.archio/examples`. It writes `archio.pr.md` when that file is absent, and it does not replace it. It does not write the other protocol files into the project root.
+`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. On that first write it looks for `ARCHITECTURE.md`, `docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/GLOSSARY.md`, `AUDIT.md`, and `audit.md`. A hit replaces that path and prints `found arch: ARCHITECTURE.md`. An existing `project.yaml` is not rewritten. An empty directory keeps the default names. It copies the protocol examples into `.archio/examples`. It writes the mapped pr file when that file is absent, and it does not replace it. The default path is `archio.pr.md`. It does not write the other protocol files.
 
 ```text
 $ archio init
@@ -151,7 +149,7 @@ The examples directory then holds:
 .archio/examples/archio.pr.example.md
 ```
 
-A second `init` does not print `wrote archio.pr.md` when that file is already present. `include` writes `archio.pr.md` the same way: only when the file is absent.
+A second `init` does not print `wrote archio.pr.md` when that file is already present. `include` writes the mapped pr file the same way: only when the file is absent.
 
 ## health
 
@@ -173,6 +171,7 @@ missing file arch: archio.arch.md
 missing file audit: archio.audit.md
 missing file glossary: archio.glossary.md
 missing file tests: archio.tests.example.md
+drop tests from files: in project.yaml
 file pr: archio.pr.md ok
 section pr: Branch ok
 section pr: What ok
@@ -221,6 +220,23 @@ section arch: Module map ok
 
 The other checks follow. An exception prints `skipped file` or `skipped section` instead of `ok`.
 
+A missing section also lists `##` headings in that file that no required section claimed. The hint names the alias line. It is printed once per file, and only when a section is missing and a spare heading exists:
+
+```text
+add to project.yaml headings: - "arch:Runtime shape=<one of these>"
+headings in archio.arch.md: Shipping window
+```
+
+A heading alias keeps the required name and points at the heading the repository already uses. Health and audit both read it. With no `headings:` list, the lines stay `section arch: Invariants ok`.
+
+```yaml
+headings:
+  - "arch:Invariants=Rules"
+  - "arch:Allowed dependencies=Module dependencies"
+```
+
+The line for a mapped heading is `section arch: Invariants (Rules) ok`. A missing optional tests file says `drop tests from files: in project.yaml`. Exit rules stay the same.
+
 Required sections:
 
 | File | Sections |
@@ -253,7 +269,7 @@ $ archio include node
 wrote test/archio.architecture.test.js
 ```
 
-When `archio.pr.md` is absent, the same command also prints `wrote archio.pr.md`. It does not replace that file.
+When the mapped pr file is absent, the same command also prints `wrote archio.pr.md`. It does not replace that file.
 
 A second run prints:
 
@@ -358,7 +374,7 @@ $ archio compose ticket --movement 'Backlog -> Build' --constraint 'a card moves
 wrote .archio/ticket.yaml
 ```
 
-With no flags, `compose pr` asks six questions. Each question shows a default in brackets. Press enter to keep it, or type a replacement.
+With no flags, `compose pr` asks six questions when the pattern contains `{type}`. Each question shows a default in brackets. Press enter to keep it, or type a replacement. A pattern with no `{type}` skips the types question.
 
 ```text
 $ archio compose pr
@@ -392,11 +408,34 @@ missing .archio/ticket.yaml
 
 ## audit
 
-`archio audit` reads the protocol files and the current change. It prints three lists. It does not edit files and it does not read tickets.
+`archio audit` reads the protocol files and the current change. The first line names the checks that had input. It prints three lists. It does not edit files and it does not read tickets.
 
-Compliance names a numbered rule the change makes false, or an allowed-use row it breaks. Slop names a new file the protocol does not ask for, when `archio.audit.md` asks about files. Questions names a new heading that `archio.glossary.md` does not define, when the audit file asks that question.
+Compliance names a numbered rule the change makes false, or an allowed-use row it breaks. Slop names a new file the protocol does not ask for. Questions names a new heading that the glossary does not define.
 
-In a git repository the change is `git status`. Outside git, the command reads the tree and checks numbered rules only.
+A check runs only when its input exists. `rules` runs when the arch file has an Invariants section. `allowed` runs when that file has an Allowed dependencies table. `terms` runs in a git repository when the glossary file exists. `files` runs in git when the audit file exists. `branch` runs in git when `.archio/pr.yaml` exists.
+
+A `checks:` list in `.archio/project.yaml` limits the run. An empty list runs every check that has input.
+
+```yaml
+checks:
+  - rules
+  - allowed
+```
+
+In a git repository the change is the working tree. `--base <ref>` also reads `git diff <ref>...HEAD`, so a clean CI checkout of a branch is included. An unknown ref prints one line and exits 1:
+
+```text
+$ archio audit --base no-such-ref
+unknown ref no-such-ref
+```
+
+`--branch <name>` checks that name against the pattern in `.archio/pr.yaml`. Without the flag, audit uses the current branch. It skips `from`, `into`, and a detached `HEAD`. A mismatch is a Compliance line: `Branch. feat/123-x does not match feature/{ticket-id}-{slug}`.
+
+Questions look at new headings in the mapped arch file. `terms_from` adds more paths. Known terms are `##` headings, `###` headings, a bold lead word, and the first cell of a table row. `.archio/`, examples, the audit file, and the pr file are skipped. Required headings are skipped.
+
+The allowed-use table may set `module_root`. A row name with no slash is then `module_root` plus that name. A parenthetical note is removed before the cell is read. `nothing` means an empty allow list only when the cleaned cell starts with `nothing`. A file may import its own module. A `.py` file is scanned by line. An import that matches no row is ignored. An optional `Must not use` column is checked before the standard-library allow. The longest row match wins. An empty deny cell denies nothing.
+
+Outside git, numbered rules and allowed-use still run. Terms, files, and branch need git.
 
 Before `init`:
 
@@ -406,10 +445,13 @@ missing .archio/project.yaml
 run archio init
 ```
 
-A clean change prints the three headings and ends with `ok`. Exit 0:
+When no check had input, the last line is `nothing checked` and the exit code is 1.
+
+A clean change that ran at least one check prints the checks line, the three headings, and `ok`. Exit 0:
 
 ```text
 $ archio audit
+checks: rules (1 of 2 checkable), allowed (4 rows), terms, files
 ## Compliance
 ## Slop
 ## Questions

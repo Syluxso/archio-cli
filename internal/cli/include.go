@@ -17,8 +17,9 @@ var includeCmd = &cobra.Command{
 	Long: `Copy the named language pack into the current directory.
 
 include does not replace a file that is already there. The node pack
-writes test/archio.architecture.test.js. It also writes archio.pr.md when
-that file is absent. Other languages are not packed.`,
+writes test/archio.architecture.test.js. It also writes the mapped pr
+file when that file is absent. The default path is archio.pr.md. Other
+languages are not packed.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) != 1 || args[0] == "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), "name a language, for example: archio include node")

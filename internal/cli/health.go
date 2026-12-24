@@ -78,6 +78,9 @@ or key:Section:
 			if err != nil {
 				if os.IsNotExist(err) {
 					lines = append(lines, fmt.Sprintf("missing file %s: %s", file.Key, file.Path))
+					if file.Key == "tests" {
+						lines = append(lines, fmt.Sprintf("drop %s from files: in project.yaml", file.Key))
+					}
 					failed = true
 					continue
 				}
@@ -94,18 +97,37 @@ or key:Section:
 			if len(want) == 0 {
 				continue
 			}
-			found := headings(string(body))
+			found, order := headingList(string(body))
+			missing := false
+			claimed := map[string]struct{}{}
 			for _, section := range want {
+				have := project.Heading(p, file.Key, section)
+				claimed[project.Norm(have)] = struct{}{}
+				label := sectionLabel(file.Key, section, have)
 				if project.Except(p, file.Key+":"+section) {
-					lines = append(lines, fmt.Sprintf("skipped section %s: %s", file.Key, section))
+					lines = append(lines, "skipped section "+label)
 					continue
 				}
-				if _, ok := found[project.Norm(section)]; !ok {
-					lines = append(lines, fmt.Sprintf("missing section %s: %s", file.Key, section))
+				if _, ok := found[project.Norm(have)]; !ok {
+					lines = append(lines, "missing section "+label)
 					failed = true
+					missing = true
 					continue
 				}
-				lines = append(lines, fmt.Sprintf("section %s: %s ok", file.Key, section))
+				lines = append(lines, "section "+label+" ok")
+			}
+			if missing {
+				var spare []string
+				for _, heading := range order {
+					if _, ok := claimed[project.Norm(heading)]; ok {
+						continue
+					}
+					spare = append(spare, heading)
+				}
+				if len(spare) > 0 {
+					lines = append(lines, fmt.Sprintf("add to project.yaml headings: - \"%s:%s=<one of these>\"", file.Key, firstMissing(want, p, file.Key, found)))
+					lines = append(lines, "headings in "+file.Path+": "+strings.Join(spare, ", "))
+				}
 			}
 		}
 		for _, line := range lines {
@@ -148,9 +170,39 @@ func sectionsFor(dir, key string) ([]string, error) {
 }
 
 func headings(text string) map[string]struct{} {
+	found, _ := headingList(text)
+	return found
+}
+
+func headingList(text string) (map[string]struct{}, []string) {
 	found := map[string]struct{}{}
+	var order []string
 	for _, match := range headingRE.FindAllStringSubmatch(text, -1) {
+		order = append(order, match[1])
 		found[project.Norm(match[1])] = struct{}{}
 	}
-	return found
+	return found, order
+}
+
+func sectionLabel(key, want, have string) string {
+	if project.Norm(want) == project.Norm(have) {
+		return fmt.Sprintf("%s: %s", key, want)
+	}
+	return fmt.Sprintf("%s: %s (%s)", key, want, have)
+}
+
+func firstMissing(want []string, p project.Project, key string, found map[string]struct{}) string {
+	for _, section := range want {
+		have := project.Heading(p, key, section)
+		if project.Except(p, key+":"+section) {
+			continue
+		}
+		if _, ok := found[project.Norm(have)]; !ok {
+			return section
+		}
+	}
+	if len(want) > 0 {
+		return want[0]
+	}
+	return "heading"
 }

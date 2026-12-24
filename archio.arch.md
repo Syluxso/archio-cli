@@ -14,7 +14,7 @@ When this file and the architecture test disagree, the test is right and this fi
 ```text
 archio <command>
   cmd/archio → cli.Execute → one cobra command
-    init    → write .archio/project.yaml if absent, copy embedded examples, write archio.pr.md if absent
+    init    → write .archio/project.yaml if absent, copy embedded examples, write the mapped pr file if absent
     health  → read project.yaml, check files and headings
     include → copy packs/<lang> into the current directory
     howto   → print the text for arch or audit
@@ -45,7 +45,7 @@ internal/bundle     the embedded examples and language packs.
 7. `howto` accepts only `arch`, `audit`, and `pr`.
 8. `draft` prints a brief and does not write the protocol files.
 9. The `go.mod` require block lists only `github.com/spf13/cobra`.
-10. `init` and `include` write `archio.pr.md` when it is absent, and they do not replace it.
+10. `init` and `include` write the mapped pr file when it is absent, and they do not replace it.
 
 ## Allowed dependencies
 
@@ -65,6 +65,7 @@ The standard library is allowed in every module.
 | A command | `internal/cli/<name>.go` | `root.AddCommand` in `internal/cli/root.go`, and a rule in this file |
 | A language pack | `internal/bundle/packs/<lang>/` | Invariant 6 |
 | A required heading | `sections` in `internal/cli/health.go` | The matching section list in this file |
+| A heading alias | `headings:` in `.archio/project.yaml` | Nothing in `sections` |
 | A protocol example | `internal/bundle/examples/` | Nothing else, until a project runs `init` again |
 
 ## Entrance points
