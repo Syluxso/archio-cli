@@ -33,3 +33,11 @@ One missing file or missing section that `health` prints. An exception in the pr
 ## Silent error
 
 An exit that already printed its own lines. `Execute` does not prefix it with `error:`.
+
+## Ticket-id
+
+The ticket key in a branch name. In `{type}/{ticket-id}-{slug}` it is the middle part, such as `ARCH-5`.
+
+## Slug
+
+The short name in a branch name. It is lowercase words separated by hyphens. In `{type}/{ticket-id}-{slug}` it is the last part.
