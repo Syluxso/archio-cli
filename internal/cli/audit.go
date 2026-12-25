@@ -202,19 +202,11 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 	if len(table) == 0 {
 		return nil
 	}
+	resolver := &importResolver{dir: dir}
 	var problems []string
 	for _, rel := range changed {
-		ext := filepath.Ext(rel)
-		switch ext {
-		case ".go":
-			if strings.HasSuffix(rel, "_test.go") {
-				continue
-			}
-		case ".py":
-			if isPyTest(rel) {
-				continue
-			}
-		default:
+		lang := sourceLang(rel)
+		if lang == "" {
 			continue
 		}
 		mod := moduleForPath(rel, table)
@@ -224,17 +216,23 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 		var imports []string
 		var err error
 		full := filepath.Join(dir, filepath.FromSlash(rel))
-		if ext == ".go" {
+		switch lang {
+		case "go":
 			imports, err = goImports(full)
-		} else {
+		case "py":
 			imports, err = pyImports(full, rel)
+		case "php":
+			imports, err = resolver.phpImports(full)
+		case "ts":
+			imports, err = resolver.tsImports(full, rel)
 		}
 		if err != nil {
 			continue
 		}
 		row := table[mod]
 		for _, imp := range imports {
-			if ext == ".py" {
+			switch lang {
+			case "py":
 				owner := moduleForPath(imp, table)
 				if owner == "" {
 					continue
@@ -247,19 +245,40 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 					continue
 				}
 				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
-				continue
+			case "php", "ts":
+				// The deny column also names packages and namespaces outside
+				// the table, such as Illuminate\Support\Facades\DB or @angular/http.
+				if denyMatch(imp, slashed(row.Deny)) {
+					problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s must not use %s.", rel, imp, mod, imp))
+					continue
+				}
+				owner := moduleForPath(imp, table)
+				if owner == "" || owner == mod || importAllowed(owner, row.Allow) || importAllowed(imp, row.Allow) {
+					continue
+				}
+				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
+			default:
+				if denyMatch(imp, row.Deny) {
+					problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. Must not use %s.", rel, imp, imp))
+					continue
+				}
+				if isStdlib(imp) || importAllowed(imp, row.Allow) {
+					continue
+				}
+				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
 			}
-			if denyMatch(imp, row.Deny) {
-				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. Must not use %s.", rel, imp, imp))
-				continue
-			}
-			if isStdlib(imp) || importAllowed(imp, row.Allow) {
-				continue
-			}
-			problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
 		}
 	}
 	return problems
+}
+
+// slashed writes a PHP namespace in a deny cell with / so it matches an import.
+func slashed(list []string) []string {
+	out := make([]string, len(list))
+	for i, item := range list {
+		out[i] = strings.ReplaceAll(item, `\`, "/")
+	}
+	return out
 }
 
 func allowList(row useRow) string {
