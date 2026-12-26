@@ -48,8 +48,8 @@ A `headings:` line in the project file. It maps a required heading to the headin
 
 ## Module root
 
-The directory under which a short module name in the allowed-use table lives. `module_root: src/services` makes a row named `billing` mean `src/services/billing`.
+The directory under which a short path in the Zones table lives. `module_root: src/services` makes a row whose path is `billing` mean `src/services/billing`.
 
 ## Must not use
 
-An optional third column of the allowed-use table. The row refuses those import paths, including the standard library. The longest matching row wins. An empty cell refuses nothing.
+A column of the Zones table. The row refuses those import paths, including the standard library. The longest matching row wins. An empty cell refuses nothing.

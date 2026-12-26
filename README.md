@@ -97,12 +97,15 @@ Keep these files. Do not rename their headings. Add a project.yaml headings: lin
 - archio.tests.example.md
 - archio.pr.md
 
-Take module names, entrances, and rules from this code. A rule in archio.arch.md has to be something archio health or a test can check.
-archio.glossary.md lists only terms this code uses. archio.audit.md stays the review procedure.
+List every source directory before you write a sentence. Zones is one row per directory. Fill May use from the import lines.
+Write as many numbered rules as there are facts. Do not stop at a handful. A rule in archio.arch.md names a file, a symbol, or a command you opened.
+archio.glossary.md lists the word in the code, then the class or table name. archio.audit.md stays the review procedure.
+Bird's-eye view and Entrance points name the same entrances.
+Do not copy an example sentence into the file.
 
 The main language is Go. No pack exists for Go.
 
-Run archio health. Edit the files until it prints ok.
+Run archio health. It checks the headings. You check that every directory has a row and that every rule names something you opened.
 ```
 
 ## init
@@ -186,9 +189,8 @@ $ archio health
 file arch: archio.arch.md ok
 section arch: Bird's-eye view ok
 section arch: Runtime shape ok
-section arch: Module map ok
+section arch: Zones ok
 section arch: Invariants ok
-section arch: Allowed dependencies ok
 section arch: Where a new thing goes ok
 section arch: Entrance points ok
 file audit: archio.audit.md ok
@@ -215,7 +217,7 @@ $ archio health
 file arch: archio.arch.md ok
 section arch: Bird's-eye view ok
 missing section arch: Runtime shape
-section arch: Module map ok
+section arch: Zones ok
 ```
 
 The other checks follow. An exception prints `skipped file` or `skipped section` instead of `ok`.
@@ -232,7 +234,7 @@ A heading alias keeps the required name and points at the heading the repository
 ```yaml
 headings:
   - "arch:Invariants=Rules"
-  - "arch:Allowed dependencies=Module dependencies"
+  - "arch:Zones=Areas"
 ```
 
 The line for a mapped heading is `section arch: Invariants (Rules) ok`. A missing optional tests file says `drop tests from files: in project.yaml`. Exit rules stay the same.
@@ -241,7 +243,7 @@ Required sections:
 
 | File | Sections |
 | --- | --- |
-| `archio.arch.md` | Bird's-eye view, Runtime shape, Module map, Invariants, Allowed dependencies, Where a new thing goes, Entrance points |
+| `archio.arch.md` | Bird's-eye view, Runtime shape, Zones, Invariants, Where a new thing goes, Entrance points |
 | `archio.audit.md` | Compliance, Slop, Questions, Report |
 | `archio.tests.example.md` | What to check, How to keep it in sync |
 | `archio.pr.md` | Branch, What, Diagram, NOTES |
@@ -296,19 +298,22 @@ no language pack: python
 $ archio howto arch
 archio.arch.md is the file an agent loads on every turn.
 
-It stays short. It states only what a test or a review can check.
-When it and the architecture test disagree, the test is right and this file is fixed in the same change.
+One fact per line. Write as many numbered rules as there are facts. There is no maximum.
+Each rule names a file, a symbol, or a command in the tree.
+List every source directory in Zones before writing a sentence. One row per directory. Fill May use from the import lines.
+Bird's-eye view and Entrance points name the same entrances.
+Do not copy an example sentence into the file.
+archio health checks the headings. You check that every directory has a row.
 
 Required sections:
 - Bird's-eye view
 - Runtime shape
-- Module map
+- Zones
 - Invariants
-- Allowed dependencies
 - Where a new thing goes
 - Entrance points
 
-Terms live in archio.glossary.md.
+Terms live in archio.glossary.md. A glossary line is the word in the code, then the class or table name.
 How a pull request is judged lives in archio.audit.md.
 History lives in ADRs, not in this file.
 ```
@@ -412,7 +417,7 @@ missing .archio/ticket.yaml
 
 Compliance names a numbered rule the change makes false, or an allowed-use row it breaks. Slop names a new file the protocol does not ask for. Questions names a new heading that the glossary does not define.
 
-A check runs only when its input exists. `rules` runs when the arch file has an Invariants section. `allowed` runs when that file has an Allowed dependencies table. `terms` runs in a git repository when the glossary file exists. `files` runs in git when the audit file exists. `branch` runs in git when `.archio/pr.yaml` exists.
+A check runs only when its input exists. `rules` runs when the arch file has an Invariants section. `allowed` runs when that file has a Zones table. An older Allowed dependencies table is still read. `terms` runs in a git repository when the glossary file exists. `files` runs in git when the audit file exists. `branch` runs in git when `.archio/pr.yaml` exists.
 
 A `checks:` list in `.archio/project.yaml` limits the run. An empty list runs every check that has input.
 
