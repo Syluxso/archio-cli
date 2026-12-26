@@ -1,7 +1,5 @@
 # archio.glossary.md
 
-The only terms this project uses. Use these words.
+The only terms this project uses. Use these words. Put the name from the code on the same line.
 
-## Term
-
-A short definition of one stable noun. Add a heading for each term.
+**Reservation block.** The `reservation_blocks` table. A run of nights that goes on sale together.

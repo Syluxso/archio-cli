@@ -168,7 +168,7 @@ func TestHeadingAliasPassesHealthAndAudit(t *testing.T) {
 	}
 	yaml := "" +
 		"version: 1\nexamples: .archio/examples\nfiles:\n  arch: ARCHITECTURE.md\nexceptions:\n  []\nheadings:\n" +
-		"  - \"arch:Invariants=Rules\"\n  - \"arch:Allowed dependencies=Module dependencies\"\n"
+		"  - \"arch:Invariants=Rules\"\n  - \"arch:Zones=Module dependencies\"\n"
 	if err := os.WriteFile(filepath.Join(dir, ".archio", "project.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,6 @@ func TestHeadingAliasPassesHealthAndAudit(t *testing.T) {
 	p.Exceptions = []string{
 		"arch:Bird's-eye view",
 		"arch:Runtime shape",
-		"arch:Module map",
 		"arch:Where a new thing goes",
 		"arch:Entrance points",
 	}
@@ -193,7 +192,7 @@ func TestHeadingAliasPassesHealthAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("health err=%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "section arch: Invariants (Rules) ok") || !strings.Contains(out, "section arch: Allowed dependencies (Module dependencies) ok") {
+	if !strings.Contains(out, "section arch: Invariants (Rules) ok") || !strings.Contains(out, "section arch: Zones (Module dependencies) ok") {
 		t.Fatalf("stdout:\n%s", out)
 	}
 	body := "package app\n\nimport \"github.com/other/sdk\"\n"
@@ -214,9 +213,9 @@ func TestHealthNamesAMissingAlias(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".archio"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "version: 1\nexamples: .archio/examples\nfiles:\n  arch: ARCHITECTURE.md\nexceptions:\n  []\nheadings:\n  - \"arch:Allowed dependencies=Module dependencies\"\n"
+	yaml := "version: 1\nexamples: .archio/examples\nfiles:\n  arch: ARCHITECTURE.md\nexceptions:\n  []\nheadings:\n  - \"arch:Zones=Module dependencies\"\n"
 	p := project.Read(yaml)
-	for _, section := range []string{"Bird's-eye view", "Runtime shape", "Module map", "Invariants", "Where a new thing goes", "Entrance points"} {
+	for _, section := range []string{"Bird's-eye view", "Runtime shape", "Invariants", "Where a new thing goes", "Entrance points"} {
 		p.Exceptions = append(p.Exceptions, "arch:"+section)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".archio", "project.yaml"), []byte(project.Write(p)), 0o644); err != nil {
@@ -226,7 +225,7 @@ func TestHealthNamesAMissingAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, err := run(t, dir, "health")
-	if err == nil || !strings.Contains(out, "missing section arch: Allowed dependencies (Module dependencies)") || !strings.Contains(out, "Other") {
+	if err == nil || !strings.Contains(out, "missing section arch: Zones (Module dependencies)") || !strings.Contains(out, "Other") {
 		t.Fatalf("err=%v\n%s", err, out)
 	}
 }
@@ -308,6 +307,18 @@ func TestSeedUsesTheMappedPRPath(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "archio.pr.md")); err == nil {
 		t.Fatal("seeded the root name")
+	}
+}
+
+func TestZonesTableUsesThePathColumn(t *testing.T) {
+	arch := "# A\n\n## Zones\n\n| Zone | Path | May use | Must not use |\n| --- | --- | --- | --- |\n| billing | src/services/billing | src/services/inventory | net/http |\n"
+	table := parseAllowedUse(arch, "Zones", "")
+	row := table["src/services/billing"]
+	if strings.Join(row.Allow, ",") != "src/services/inventory" || strings.Join(row.Deny, ",") != "net/http" {
+		t.Fatalf("%#v", row)
+	}
+	if _, ok := table["billing"]; ok {
+		t.Fatal("zone name used as the key")
 	}
 }
 

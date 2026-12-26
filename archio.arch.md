@@ -25,14 +25,18 @@ archio <command>
 
 A command that already printed its result returns a silent error. `Execute` does not add `error:` to that result. Any other error is printed on stderr as `error:` and the process exits 1.
 
-## Module map
+## Zones
 
-```text
-cmd/archio          the process. Calls cli.Execute and exits 1 on error.
-internal/cli        the commands, the copy helper, and the brief.
-internal/project    reads and writes .archio/project.yaml.
-internal/bundle     the embedded examples and language packs.
-```
+One row per directory that contains Go source.
+
+| Zone | Path | May use | Must not use |
+| --- | --- | --- | --- |
+| cmd/archio | cmd/archio | internal/cli | |
+| internal/cli | internal/cli | internal/bundle, internal/project, github.com/spf13/cobra | |
+| internal/project | internal/project | nothing in this module | |
+| internal/bundle | internal/bundle | nothing in this module | |
+
+The standard library is allowed in every zone.
 
 ## Invariants
 
@@ -47,22 +51,11 @@ internal/bundle     the embedded examples and language packs.
 9. The `go.mod` require block lists only `github.com/spf13/cobra`.
 10. `init` and `include` write the mapped pr file when it is absent, and they do not replace it.
 
-## Allowed dependencies
-
-| Module | May use |
-| --- | --- |
-| cmd/archio | internal/cli |
-| internal/cli | internal/bundle, internal/project, github.com/spf13/cobra |
-| internal/project | nothing in this module |
-| internal/bundle | nothing in this module |
-
-The standard library is allowed in every module.
-
 ## Where a new thing goes
 
 | You are adding | Where it goes | Also change |
 | --- | --- | --- |
-| A command | `internal/cli/<name>.go` | `root.AddCommand` in `internal/cli/root.go`, and a rule in this file |
+| A command | `internal/cli/<name>.go` | `root.AddCommand` in `internal/cli/root.go`, the Zones row, and a rule in this file |
 | A language pack | `internal/bundle/packs/<lang>/` | Invariant 6 |
 | A required heading | `sections` in `internal/cli/health.go` | The matching section list in this file |
 | A heading alias | `headings:` in `.archio/project.yaml` | Nothing in `sections` |
