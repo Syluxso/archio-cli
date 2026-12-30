@@ -123,17 +123,18 @@ func TestTermsCheckReadsABoldFirstCellButNotTheHeaderRow(t *testing.T) {
 
 func TestKnownTermsSkipsHeaderRowsAndBoldSentences(t *testing.T) {
 	glossary := "# Glossary\n\n" +
-		"| Word | Meaning |\n| --- | --- |\n| **Owner** | The owner. |\n| **`Job queue`** | The queue. |\n| Plain | A plain cell. |\n| ** | x |\n| **** | y |\n\n" +
+		"| Word | Meaning |\n| --- | --- |\n| **Owner** | The owner. |\n| **`Job queue`** | The queue. |\n| Plain | A plain cell. |\n| Batch size | Rows per run. |\n| - | - |\n| ** | x |\n| **** | y |\n\n" +
 		"| Term | Note |\n|:---|---:|\n| `Retry budget` | Tries left. |\n\n" +
+		"| Name | Use |\n--- | ---\n| Dock | Where trucks wait. |\n| - | - |\n\n" +
 		"**x() and y.done state one outcome twice.** More words.\n\n" +
 		"- **Shipping window** is the cutoff.\n"
 	got := knownTerms(glossary)
-	for _, term := range []string{"owner", "job queue", "plain", "retry budget", "shipping window"} {
+	for _, term := range []string{"owner", "job queue", "plain", "batch size", "retry budget", "dock", "shipping window"} {
 		if _, ok := got[term]; !ok {
 			t.Errorf("%q is not a known term", term)
 		}
 	}
-	for _, term := range []string{"word", "term", "**owner**", "x() and y.done state one outcome twice."} {
+	for _, term := range []string{"word", "term", "name", "**owner**", "x() and y.done state one outcome twice."} {
 		if _, ok := got[term]; ok {
 			t.Errorf("%q is a known term", term)
 		}

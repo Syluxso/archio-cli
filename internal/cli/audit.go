@@ -933,7 +933,7 @@ func knownTerms(glossary string) map[string]struct{} {
 			if len(cells) == 0 || strings.Trim(cells[0], "- ") == "" {
 				continue
 			}
-			if i+1 < len(lines) && tableRule(lines[i+1]) {
+			if tableHeader(lines, i) {
 				continue
 			}
 			add(unbold(cells[0]))
@@ -953,10 +953,24 @@ func knownTerms(glossary string) map[string]struct{} {
 	return found
 }
 
+// tableHeader reports whether lines[i] is the header row of a table: the
+// first row of the table, with a row of dashes under it.
+func tableHeader(lines []string, i int) bool {
+	if i+1 >= len(lines) || !tableRule(lines[i+1]) {
+		return false
+	}
+	if i == 0 {
+		return true
+	}
+	above := strings.TrimSpace(lines[i-1])
+	return !strings.HasPrefix(above, "|") && !tableRule(above)
+}
+
 // tableRule reports whether line is the row of dashes under a table header.
+// Its outer pipes are optional.
 func tableRule(line string) bool {
 	line = strings.TrimSpace(line)
-	return strings.HasPrefix(line, "|") && strings.Contains(line, "-") && strings.Trim(line, "|-: ") == ""
+	return strings.Contains(line, "|") && strings.Contains(line, "-") && strings.Trim(line, "|-: ") == ""
 }
 
 // unbold removes backticks and one pair of bold marks around a cell.
