@@ -39,7 +39,7 @@ internal/bundle     the embedded examples and language packs.
 1. The only `main` package is `cmd/archio`.
 2. `root` registers `init`, `health`, `include`, `howto`, `draft`, `compose`, and `audit`, and no other command.
 3. `init` does not write `archio.arch.md`, `archio.audit.md`, `archio.glossary.md`, or `archio.tests.example.md` into the project root.
-4. `health` exits 1 when `.archio/project.yaml` is missing, or when a listed file or required section is missing. It prints `ok` when every check passes.
+4. `health` exits 1 when `.archio/project.yaml` is missing or lists no files, or when a listed file or required section is missing. It prints `ok` when every check passes.
 5. `include` does not replace a file that is already present.
 6. The only language pack is `node`, at `internal/bundle/packs/node`.
 7. `howto` accepts only `arch`, `audit`, and `pr`.

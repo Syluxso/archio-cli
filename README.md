@@ -155,7 +155,7 @@ A second `init` does not print `wrote archio.pr.md` when that file is already pr
 
 ## health
 
-`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, `pr`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, or no project file.
+`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, `pr`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, no project file, or a project file that lists no files.
 
 Before `init`:
 
