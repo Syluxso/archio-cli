@@ -139,6 +139,8 @@ exceptions:
   []
 ```
 
+Top-level keys may come in any order. A list may also be written on one line, as `exceptions: []` or `checks: [rules, allowed]`. When the file lists no files, `health` and `audit` print `no files listed in .archio/project.yaml` and exit 1.
+
 The examples directory then holds:
 
 ```text

@@ -66,6 +66,10 @@ or key:Section:
 			return err
 		}
 		p := project.Read(string(data))
+		if len(p.Files) == 0 {
+			fmt.Fprintln(out, "no files listed in .archio/project.yaml")
+			return exitSilent()
+		}
 		var lines []string
 		failed := false
 		for _, file := range p.Files {
