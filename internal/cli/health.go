@@ -30,8 +30,8 @@ var sections = map[string][]string{
 
 // sectionHeading returns the text of a "##" heading line: "##", a space or
 // a tab, then the text. Spaces around the line and the text do not count.
-// Health and audit both read headings with it, so they find the same
-// sections.
+// Health and audit both read section headings with it, so they find the
+// same sections.
 func sectionHeading(line string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(line), "##")
 	if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {

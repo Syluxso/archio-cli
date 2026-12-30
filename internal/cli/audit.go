@@ -447,8 +447,8 @@ func sectionPresent(text, heading string) bool {
 
 // fileNeeded reports whether a missing protocol file is a finding. As in
 // health, the key must be in files: and no exception may name it. A check
-// that reads the file must also be on: rules, allowed, or files read the
-// arch file, and files reads the audit file.
+// that needs the file must also be on: rules, allowed, or files need the
+// arch file, and files needs the audit file.
 func fileNeeded(p project.Project, key string) bool {
 	if project.Except(p, key) || filePath(p, key, "") == "" {
 		return false
@@ -463,12 +463,13 @@ func fileNeeded(p project.Project, key string) bool {
 }
 
 // missingSections names each arch section a check needs and the arch file
-// lacks, with the words health uses. It speaks for a check that checks:
-// lists, or for a section that headings: maps, and only for a section
-// health requires. Otherwise the check is skipped with no line, because a
-// check runs only when its input exists.
+// lacks, with the words health uses. As in health, files: must list the
+// arch key. It speaks for a check that checks: lists, or for a section
+// that headings: maps, and only for a section health requires. Otherwise
+// the check is skipped with no line, because a check runs only when its
+// input exists.
 func missingSections(p project.Project, arch string) []string {
-	if arch == "" || project.Except(p, "arch") {
+	if arch == "" || project.Except(p, "arch") || filePath(p, "arch", "") == "" {
 		return nil
 	}
 	var lines []string

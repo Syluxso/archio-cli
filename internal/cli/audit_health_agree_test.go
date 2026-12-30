@@ -256,19 +256,21 @@ func TestAuditReadsTheAllowedTableAfterTwoSpacesOrATab(t *testing.T) {
 // A section that a listed check needs, or a mapped section, gives the
 // missing line health prints. Otherwise audit skips the check with no
 // line, as the README says. A section health does not require gives no
-// line either.
+// line either, and neither does an arch file that files: does not list.
 func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 	allowedAlias := []project.Alias{{Key: "arch", Want: "Allowed dependencies", Have: "Module dependencies"}}
 	rulesAlias := []project.Alias{{Key: "arch", Want: "Invariants", Have: "Rules"}}
 	noTable := agreeArch("## Invariants", "## Use table")
 	cases := []struct {
 		name     string
+		keys     []string // the files: keys, or nil for arch, audit, glossary
 		arch     string
 		checks   []string
 		headings []project.Alias
 		except   []string
 		section  string // the required section the line names
 		want     string // the line health and audit both print, or ""
+		healthOK bool   // with want "": health prints ok and exits 0 too
 	}{
 		{
 			name: "allowed listed", arch: noTable, checks: []string{"rules", "allowed"},
@@ -301,6 +303,11 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 			name: "allowed listed, arch excepted", arch: noTable, checks: []string{"rules", "allowed"},
 			except: []string{"arch"},
 		},
+		{
+			name: "rules listed, no arch key", keys: []string{"audit", "glossary"},
+			arch: agreeArch("## Rules", "## Allowed dependencies"), checks: []string{"rules", "allowed"},
+			healthOK: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -308,8 +315,12 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 			if want != "" && !agreeRequired(tc.section) {
 				want = ""
 			}
+			keys := tc.keys
+			if keys == nil {
+				keys = []string{"arch", "audit", "glossary"}
+			}
 			dir := t.TempDir()
-			p := agreeProject("arch", "audit", "glossary")
+			p := agreeProject(keys...)
 			p.Checks = tc.checks
 			p.Headings = tc.headings
 			p.Exceptions = tc.except
@@ -318,6 +329,12 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 			if want == "" {
 				if err != nil || strings.Contains(out, "missing section") || !strings.HasSuffix(out, "\nok\n") {
 					t.Fatalf("err=%v\n%s", err, out)
+				}
+				if tc.healthOK {
+					health, _, err := run(t, dir, "health")
+					if err != nil || !strings.HasSuffix(health, "\nok\n") {
+						t.Fatalf("health err=%v, want ok:\n%s", err, health)
+					}
 				}
 				return
 			}

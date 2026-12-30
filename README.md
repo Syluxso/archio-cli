@@ -449,9 +449,9 @@ run archio init
 
 When no check had input, the last line is `nothing checked` and the exit code is 1.
 
-A missing arch or audit file is a Compliance line, such as `missing file audit: archio.audit.md`, only when its key is in `files:`, no exception names it, and a check that reads it is on. `rules`, `allowed`, and `files` read the arch file. `files` reads the audit file.
+A missing arch or audit file is a Compliance line, such as `missing file audit: archio.audit.md`, only when its key is in `files:`, no exception names it, and a check that needs it is on. `rules`, `allowed`, and `files` need the arch file. `files` needs the audit file.
 
-A check that `checks:` lists, or a section that `headings:` maps, needs its section in the arch file. When the section is missing, audit prints the line health prints, such as `missing section arch: Allowed dependencies (Module dependencies)`. An exception for that section silences it. Health and audit read a heading the same way: `##`, a space or a tab, then the text.
+A check that `checks:` lists, or a section that `headings:` maps, needs its section in the arch file. When `files:` lists arch and the section is missing, audit prints the line health prints, such as `missing section arch: Allowed dependencies (Module dependencies)`. An exception for that section silences it. Health and audit read a section heading the same way: `##`, a space or a tab, then the text.
 
 A clean change that ran at least one check prints the checks line, the three headings, and `ok`. Exit 0:
 
