@@ -287,15 +287,6 @@ func slashed(list []string) []string {
 	return out
 }
 
-// readReason is the reason a source file could not be read or parsed,
-// without the full path that the error repeats.
-func readReason(err error, full string) string {
-	if pathErr, ok := err.(*os.PathError); ok {
-		return pathErr.Err.Error()
-	}
-	return strings.TrimPrefix(err.Error(), full+":")
-}
-
 func allowList(row useRow) string {
 	if len(row.Allow) == 0 {
 		return "nothing in this module"
@@ -662,6 +653,15 @@ func denyMatch(imp string, deny []string) bool {
 		}
 	}
 	return false
+}
+
+// readReason is the reason a file or folder could not be read or parsed,
+// without the full path that the error repeats.
+func readReason(err error, full string) string {
+	if pathErr, ok := err.(*os.PathError); ok {
+		return pathErr.Err.Error()
+	}
+	return strings.TrimPrefix(err.Error(), full+":")
 }
 
 func changeFiles(dir, base string) ([]string, bool, error) {
