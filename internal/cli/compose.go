@@ -74,7 +74,7 @@ Flags: --movement and --constraint. Repeat each for more than one value.`,
 
 var composeRenderCmd = &cobra.Command{
 	Use:   "render [pr|ticket]",
-	Short: "Write archio.pr.md and archio.ticket.md from the yaml",
+	Short: "Write the mapped pr and ticket files from the yaml",
 	Long: `Write the protocol markdown from the yaml under .archio/.
 
 With no argument, render writes every file whose yaml exists. pr writes
