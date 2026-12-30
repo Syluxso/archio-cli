@@ -68,28 +68,39 @@ var detectCandidates = map[string][]string{
 
 func detect(dir string, p project.Project, cmd *cobra.Command) project.Project {
 	for i, file := range p.Files {
-		for _, candidate := range detectCandidates[file.Key] {
-			if found, ok := findName(dir, candidate); ok {
-				p.Files[i].Path = found
-				fmt.Fprintf(cmd.OutOrStdout(), "found %s: %s\n", file.Key, found)
-				break
-			}
+		if found, ok := findName(dir, detectCandidates[file.Key]); ok {
+			p.Files[i].Path = found
+			fmt.Fprintf(cmd.OutOrStdout(), "found %s: %s\n", file.Key, found)
 		}
 	}
 	return p
 }
 
-// findName looks for a file that matches candidate without regard to case,
-// so glossary.md matches GLOSSARY.md. It returns the name as it is on disk.
-func findName(dir, candidate string) (string, bool) {
-	folder, name := path.Split(candidate)
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(folder)))
-	if err != nil {
-		return "", false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.EqualFold(entry.Name(), name) {
-			return folder + entry.Name(), true
+// findName returns the first candidate that names a file in dir. A name
+// spelled as a candidate wins. Then a name that matches a candidate without
+// regard to case counts, so glossary.md matches GLOSSARY.md. It returns the
+// name as it is on disk, and skips a folder or a broken link.
+func findName(dir string, candidates []string) (string, bool) {
+	for _, exact := range []bool{true, false} {
+		for _, candidate := range candidates {
+			folder, name := path.Split(candidate)
+			base := filepath.Join(dir, filepath.FromSlash(folder))
+			entries, err := os.ReadDir(base)
+			if err != nil {
+				continue
+			}
+			for _, entry := range entries {
+				match := strings.EqualFold(entry.Name(), name)
+				if exact {
+					match = entry.Name() == name
+				}
+				if !match {
+					continue
+				}
+				if info, err := os.Stat(filepath.Join(base, entry.Name())); err == nil && !info.IsDir() {
+					return folder + entry.Name(), true
+				}
+			}
 		}
 	}
 	return "", false

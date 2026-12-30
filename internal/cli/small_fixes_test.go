@@ -237,3 +237,89 @@ func TestInitFindsALowerCaseGlossary(t *testing.T) {
 		}
 	}
 }
+
+func TestMayUseCellEndsAtAnySentence(t *testing.T) {
+	arch := "# A\n\n## Allowed dependencies\n\n| Module | May use | Must not use |\n| --- | --- | --- |\n" +
+		"| events | nothing | |\n| operators | events | |\n" +
+		"| billing | events. it must never use operators | |\n" +
+		"| mail | events. `operators` is never used | |\n" +
+		"| ui | events, e.g. operators | |\n" +
+		"| core | nothing | net/http, e.g. Illuminate\\Support\\Facades\\DB |\n" +
+		"| web | nothing | os/exec. `syscall` too |\n"
+	table := parseAllowedUse(arch, "Allowed dependencies", "")
+	for _, row := range []string{"billing", "mail"} {
+		if got := table[row].Allow; !reflect.DeepEqual(got, []string{"events"}) {
+			t.Fatalf("%s: allow %q, want [events]", row, got)
+		}
+	}
+	has := func(list []string, want string) bool {
+		for _, item := range list {
+			if item == want {
+				return true
+			}
+		}
+		return false
+	}
+	if got := table["ui"].Allow; !has(got, "operators") {
+		t.Fatalf("ui: allow %q, want operators after e.g.", got)
+	}
+	if got := table["core"].Deny; !has(got, `Illuminate\Support\Facades\DB`) {
+		t.Fatalf("core: deny %q, want the namespace after e.g.", got)
+	}
+	if got := table["web"].Deny; !has(got, "syscall") {
+		t.Fatalf("web: deny %q, want syscall", got)
+	}
+}
+
+func TestAuditNamesAFolderOnlyWhenATreeCheckRuns(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		".archio/project.yaml": "version: 1\nexamples: .archio/examples\nfiles:\n  arch: arch.md\n  audit: audit.md\nexceptions:\n  []\nchecks:\n  - terms\n",
+		"audit.md":             smallFixAudit,
+		"arch.md":              "# A\n",
+		"locked/a.go":          "package locked\n",
+	})
+	locked := filepath.Join(dir, "locked")
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("the folder is still readable (root, or a file system without modes)")
+	}
+	out, _, err := run(t, dir, "audit")
+	smallFixSilent(t, err, out)
+	if strings.Contains(out, "cannot read") || !strings.HasSuffix(out, "nothing checked\n") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+}
+
+func TestInitPrefersTheExactName(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"Audit.md": "# A\n", "audit.md": "# A\n"})
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Skip("the file system does not keep two names that differ only in case")
+	}
+	out, _, err := run(t, dir, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "found audit: audit.md\n") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+}
+
+func TestInitSkipsABrokenLink(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"ARCHITECTURE.md": "# A\n"})
+	if err := os.Symlink("missing.md", filepath.Join(dir, "glossary.md")); err != nil {
+		t.Skipf("no symlink: %v", err)
+	}
+	out, _, err := run(t, dir, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "found glossary") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+}

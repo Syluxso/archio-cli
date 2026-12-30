@@ -77,9 +77,6 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 			fmt.Fprintln(out, "unknown ref "+auditBase)
 			return exitSilent()
 		}
-		if !usedGit {
-			compliance = append(compliance, treeUnreadable...)
-		}
 		invariants := project.Heading(proj, "arch", "Invariants")
 		allowedHeading := project.Heading(proj, "arch", "Allowed dependencies")
 		if enabled(proj, "rules") && archText != "" && (sectionPresent(archText, invariants) || len(parseInvariants(archText, invariants)) > 0) {
@@ -93,6 +90,11 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 				compliance = append(compliance, checkAllowedUse(dir, table, changed)...)
 				summary = append(summary, fmt.Sprintf("allowed (%d rows)", len(table)))
 			}
+		}
+		// Outside git only the rules and allowed checks run, and both read the
+		// tree. When one ran, a folder the walk could not read is a finding.
+		if !usedGit && len(summary) > 0 {
+			compliance = append(compliance, treeUnreadable...)
 		}
 		if enabled(proj, "terms") && usedGit {
 			glossary, err := readOptional(filepath.Join(dir, glossaryPath))
@@ -527,13 +529,19 @@ func moduleKey(name, moduleRoot string) string {
 	return filepath.ToSlash(name)
 }
 
-// sentenceEndRE finds ". " and a capital letter: the end of the list in a
-// cell, and the start of a sentence about it.
-var sentenceEndRE = regexp.MustCompile(`\.\s+\p{Lu}`)
+// A sentence after the list in a cell is not part of the list. In "May use"
+// a cut that comes too early drops an entry, which shows as a finding, so
+// ". " and any word ends the list. In "Must not use" a cut that comes too
+// late refuses a word, which shows as a finding, so only ". " and a capital
+// letter ends the list.
+var (
+	mayUseEndRE = regexp.MustCompile(`\.\s+\S`)
+	denyEndRE   = regexp.MustCompile(`\.\s+\p{Lu}`)
+)
 
 // stripNotes removes parenthetical notes, then the sentence after the list.
 // "core. It must never use mail" keeps only "core".
-func stripNotes(cell string) string {
+func stripNotes(cell string, end *regexp.Regexp) string {
 	var b strings.Builder
 	depth := 0
 	for _, r := range cell {
@@ -550,11 +558,23 @@ func stripNotes(cell string) string {
 			}
 		}
 	}
-	text := b.String()
-	if loc := sentenceEndRE.FindStringIndex(text); loc != nil {
-		text = text[:loc[0]]
+	return strings.TrimSpace(cutSentence(b.String(), end))
+}
+
+// cutSentence cuts text at the first match of end. "e.g." and "i.e." start
+// an example inside the list, so a match right after them does not cut.
+func cutSentence(text string, end *regexp.Regexp) string {
+	for _, loc := range end.FindAllStringIndex(text, -1) {
+		words := strings.Fields(text[:loc[0]])
+		if n := len(words); n > 0 {
+			switch strings.ToLower(strings.Trim(words[n-1], ",;:`")) {
+			case "e.g", "i.e":
+				continue
+			}
+		}
+		return text[:loc[0]]
 	}
-	return strings.TrimSpace(text)
+	return text
 }
 
 func cellWords(cell string) []string {
@@ -571,7 +591,7 @@ func cellWords(cell string) []string {
 }
 
 func cleanMayUse(cell string, keys map[string]string) (bool, []string) {
-	cleaned := stripNotes(cell)
+	cleaned := stripNotes(cell, mayUseEndRE)
 	if strings.HasPrefix(strings.ToLower(cleaned), "nothing") {
 		return true, nil
 	}
@@ -599,7 +619,7 @@ func cleanMayUse(cell string, keys map[string]string) (bool, []string) {
 }
 
 func cleanDeny(cell string) []string {
-	cleaned := stripNotes(cell)
+	cleaned := stripNotes(cell, denyEndRE)
 	var deny []string
 	for _, word := range cellWords(cleaned) {
 		deny = append(deny, strings.Trim(word, " `"))
