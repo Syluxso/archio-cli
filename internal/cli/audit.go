@@ -109,15 +109,25 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 		}
 		if prText, err := readOptional(filepath.Join(dir, ".archio", "pr.yaml")); err != nil {
 			return err
-		} else if prText != "" && usedGit {
+		} else if prText != "" && usedGit && enabled(proj, "branch") {
 			name := auditBranch
 			if name == "" {
 				name = currentBranch(dir)
 			}
-			if line := checkBranch(name, readPR(prText)); line != "" {
+			doc := readPR(prText)
+			line, skip, err := checkBranch(name, doc)
+			if err != nil {
+				fmt.Fprintln(out, err)
+				return exitSilent()
+			}
+			if line != "" {
 				compliance = append(compliance, line)
 			}
-			summary = append(summary, "branch")
+			if skip != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "branch skipped: "+skip+" (pass --branch)")
+			} else if doc.Pattern != "" {
+				summary = append(summary, "branch")
+			}
 		}
 		return printAudit(out, summary, compliance, slop, questions)
 	},
@@ -739,22 +749,33 @@ func currentBranch(dir string) string {
 	return strings.TrimSpace(text)
 }
 
-func checkBranch(name string, doc prDoc) string {
-	name = strings.TrimSpace(name)
-	if name == "" || name == "HEAD" || name == doc.From || name == doc.Into {
-		return ""
-	}
+// checkBranch compares a branch name with the pattern in .archio/pr.yaml.
+// line is a Compliance line when the name does not match. skip says why no
+// name was compared. A pattern with an unknown placeholder is an error.
+func checkBranch(name string, doc prDoc) (line, skip string, err error) {
 	if doc.Pattern == "" {
-		return ""
+		return "", "", nil
 	}
-	re := patternRegexp(doc)
-	if re.MatchString(name) {
-		return ""
+	re, err := patternRegexp(doc)
+	if err != nil {
+		return "", "", err
 	}
-	return fmt.Sprintf("Branch. %s does not match %s", name, doc.Pattern)
+	name = strings.TrimPrefix(strings.TrimSpace(name), "refs/heads/")
+	switch {
+	case name == "":
+		return "", "no branch name", nil
+	case name == "HEAD":
+		return "", "detached HEAD", nil
+	case name == doc.From || name == doc.Into || re.MatchString(name):
+		return "", "", nil
+	}
+	return fmt.Sprintf("Branch. %s does not match %s", name, doc.Pattern), "", nil
 }
 
-func patternRegexp(doc prDoc) *regexp.Regexp {
+// patternRegexp turns a branch pattern into a regular expression. A { with
+// no } before the next { is plain text. Any other {name} that is not
+// {type}, {ticket-id}, or {slug} is an error.
+func patternRegexp(doc prDoc) (*regexp.Regexp, error) {
 	var b strings.Builder
 	b.WriteString("^")
 	rest := doc.Pattern
@@ -779,6 +800,14 @@ func patternRegexp(doc prDoc) *regexp.Regexp {
 		case strings.HasPrefix(rest, "{slug}"):
 			b.WriteString(`[a-z0-9]+(?:-[a-z0-9]+)*`)
 			rest = strings.TrimPrefix(rest, "{slug}")
+		case strings.HasPrefix(rest, "{"):
+			end := strings.Index(rest[1:], "}")
+			next := strings.Index(rest[1:], "{")
+			if end >= 0 && (next < 0 || end < next) {
+				return nil, fmt.Errorf("unknown placeholder %s in .archio/pr.yaml", rest[:end+2])
+			}
+			b.WriteString(regexp.QuoteMeta("{"))
+			rest = rest[1:]
 		default:
 			i := strings.Index(rest, "{")
 			if i < 0 {
@@ -791,7 +820,7 @@ func patternRegexp(doc prDoc) *regexp.Regexp {
 		}
 	}
 	b.WriteString("$")
-	return regexp.MustCompile(b.String())
+	return regexp.MustCompile(b.String()), nil
 }
 
 func treeFiles(dir string) []string {
