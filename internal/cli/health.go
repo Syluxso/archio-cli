@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -29,7 +28,18 @@ var sections = map[string][]string{
 	"pr":    {"Branch", "What", "Diagram", "NOTES"},
 }
 
-var headingRE = regexp.MustCompile(`(?m)^##\s+(.+?)\s*$`)
+// sectionHeading returns the text of a "##" heading line: "##", a space or
+// a tab, then the text. Spaces around the line and the text do not count.
+// Health and audit both read headings with it, so they find the same
+// sections.
+func sectionHeading(line string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), "##")
+	if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+		return "", false
+	}
+	text := strings.TrimSpace(rest)
+	return text, text != ""
+}
 
 var healthCmd = &cobra.Command{
 	Use:   "health",
@@ -177,9 +187,13 @@ func headings(text string) map[string]struct{} {
 func headingList(text string) (map[string]struct{}, []string) {
 	found := map[string]struct{}{}
 	var order []string
-	for _, match := range headingRE.FindAllStringSubmatch(text, -1) {
-		order = append(order, match[1])
-		found[project.Norm(match[1])] = struct{}{}
+	for _, line := range strings.Split(text, "\n") {
+		heading, ok := sectionHeading(line)
+		if !ok {
+			continue
+		}
+		order = append(order, heading)
+		found[project.Norm(heading)] = struct{}{}
 	}
 	return found, order
 }
