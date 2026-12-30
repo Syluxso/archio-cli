@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -64,6 +65,21 @@ func TestTSConfigShapesKeepTheirAliases(t *testing.T) {
 		{"a package in extends is not followed", map[string]string{
 			"tsconfig.json": `{"extends": "@tsconfig/node20/tsconfig.json", "compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`,
 		}, map[string]string{"@app/orders/index": "src/orders/index"}},
+		{"a missing extends file is skipped, as for a package not installed yet", map[string]string{
+			"tsconfig.json": `{"extends": "./node_modules/gts/tsconfig-google.json", "compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`,
+		}, map[string]string{"@app/orders/index": "src/orders/index"}},
+		{"an extends loop ends", map[string]string{
+			"tsconfig.json": `{ "extends": "./a.json", "compilerOptions": {"baseUrl": "."} }`,
+			"a.json":        `{ "extends": "./tsconfig.json", "compilerOptions": {"paths": {"@app/*": ["src/*"]}} }`,
+		}, map[string]string{"@app/orders/index": "src/orders/index"}},
+		{"extends with backslashes", map[string]string{
+			"tsconfig.json":     `{ "extends": ".\\configs\\base.json" }`,
+			"configs/base.json": `{"compilerOptions": {"baseUrl": "..", "paths": {"@app/*": ["src/*"]}}}`,
+		}, map[string]string{"@app/orders/index": "src/orders/index"}},
+		{"comments in a file with CR line ends", map[string]string{
+			"tsconfig.json": "{\r  // aliases\r  \"compilerOptions\": {\r    \"baseUrl\": \".\", // so @app works\r    \"paths\": { \"@app/*\": [\"src/*\"] }\r  }\r}\r",
+		}, map[string]string{"@app/orders/index": "src/orders/index"}},
+		{"a file that many files extend is read once", wideExtends(40), map[string]string{"@app/orders/index": "src/orders/index"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +94,21 @@ func TestTSConfigShapesKeepTheirAliases(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wideExtends writes a chain of 5 extends levels where each file lists the
+// next file width times. Read again at each step, that is width^5 reads.
+func wideExtends(width int) map[string]string {
+	files := map[string]string{"l5.json": `{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`}
+	for level := 0; level < 5; level++ {
+		name := "tsconfig.json"
+		if level > 0 {
+			name = fmt.Sprintf("l%d.json", level)
+		}
+		list := strings.TrimSuffix(strings.Repeat(fmt.Sprintf(`"./l%d.json",`, level+1), width), ",")
+		files[name] = `{"extends": [` + list + `]}`
+	}
+	return files
 }
 
 // tsTree writes a project with two modules that may use nothing, and a
@@ -113,6 +144,9 @@ func TestTSConfigAliasBreaksAreCaught(t *testing.T) {
 			"tsconfig.json":      `{ "extends": "./tsconfig.base.json" }`,
 			"tsconfig.base.json": `{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["src/*"] } } }`,
 		},
+		"extends a package file that is not installed": {
+			"tsconfig.json": `{"extends": "./node_modules/gts/tsconfig-google.json", "compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`,
+		},
 	}
 	for name, files := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -141,20 +175,32 @@ func TestTSConfigThatCannotBeReadIsNamed(t *testing.T) {
 		}, "cannot read tsconfig.json: line 1: invalid character"},
 		{"paths that is not a list", map[string]string{
 			"tsconfig.json": `{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": "src/*"}}}`,
-		}, "cannot read tsconfig.json: json: cannot unmarshal string"},
+		}, "cannot read tsconfig.json: compilerOptions.paths: each entry must be a list of strings"},
+		{"a paths entry that holds a number", map[string]string{
+			"tsconfig.json": `{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": [1]}}}`,
+		}, "cannot read tsconfig.json: compilerOptions.paths: each entry must be a list of strings"},
+		{"baseUrl that is not a string", map[string]string{
+			"tsconfig.json": `{"compilerOptions": {"baseUrl": 1}}`,
+		}, "cannot read tsconfig.json: compilerOptions.baseUrl: expected a string"},
+		{"a file that is not an object", map[string]string{
+			"tsconfig.json": `[]`,
+		}, "cannot read tsconfig.json: the file is not a JSON object"},
 		{"extends that is not a string", map[string]string{
 			"tsconfig.json": `{"extends": 5}`,
 		}, "cannot read tsconfig.json: extends is not a string or a list of strings"},
-		{"a missing extends file", map[string]string{
-			"tsconfig.json": `{ "extends": "./tsconfig.base.json" }`,
-		}, "cannot read tsconfig.base.json: no such file or directory"},
 		{"a base file that does not parse", map[string]string{
 			"tsconfig.json":      `{ "extends": "./tsconfig.base.json" }`,
 			"tsconfig.base.json": "{\n  \"compilerOptions\": {\n",
 		}, "cannot read tsconfig.base.json: line 3: unexpected end of JSON input"},
-		{"an extends loop", map[string]string{
-			"tsconfig.json": `{ "extends": "./tsconfig.json", "compilerOptions": {"baseUrl": "."} }`,
-		}, "cannot read tsconfig.json: extends goes more than 5 levels deep"},
+		{"a chain more than 5 levels deep", map[string]string{
+			"tsconfig.json": `{ "extends": "./c1.json" }`,
+			"c1.json":       `{ "extends": "./c2.json" }`,
+			"c2.json":       `{ "extends": "./c3.json" }`,
+			"c3.json":       `{ "extends": "./c4.json" }`,
+			"c4.json":       `{ "extends": "./c5.json" }`,
+			"c5.json":       `{ "extends": "./c6.json" }`,
+			"c6.json":       `{"compilerOptions": {"baseUrl": "."}}`,
+		}, "cannot read c5.json: extends goes more than 5 levels deep"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

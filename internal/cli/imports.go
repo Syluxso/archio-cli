@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -123,10 +124,7 @@ func readComposerPSR4(dir string) []prefixMap {
 // may hold comments and trailing commas and may extend other files. With no
 // tsconfig.json there is nothing to read and no error.
 func readTSConfig(dir string) (string, bool, []prefixMap, error) {
-	if _, err := os.Stat(filepath.Join(dir, "tsconfig.json")); errors.Is(err, fs.ErrNotExist) {
-		return "", false, nil, nil
-	}
-	var set tsSettings
+	set := tsSettings{seen: map[string]bool{}}
 	if err := set.read(dir, "tsconfig.json", 0); err != nil {
 		return "", false, nil, err
 	}
@@ -157,13 +155,19 @@ type tsSettings struct {
 	baseURL  string // a repository path
 	hasBase  bool
 	paths    map[string][]string
-	pathsDir string // the folder of the file that sets paths
+	pathsDir string          // the folder of the file that sets paths
+	seen     map[string]bool // files already read; a second read has a lower precedence and changes nothing
 }
 
 // read reads one tsconfig file, rel to dir, then the files it extends by a
-// relative path. A package name in extends is not followed.
+// relative path. A package name in extends is not followed. A file that is
+// not there, such as one in a package that is not installed yet, is skipped.
 func (s *tsSettings) read(dir, rel string, depth int) error {
+	s.seen[rel] = true
 	body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		var pathErr *fs.PathError
 		if errors.As(err, &pathErr) {
@@ -202,15 +206,19 @@ func (s *tsSettings) read(dir, rel string, depth int) error {
 	}
 	// A later file in an extends list wins over an earlier one.
 	for i := len(bases) - 1; i >= 0; i-- {
-		if !strings.HasPrefix(bases[i], "./") && !strings.HasPrefix(bases[i], "../") {
+		base := strings.ReplaceAll(bases[i], `\`, "/") // tsc reads .\base.json as ./base.json
+		if !strings.HasPrefix(base, "./") && !strings.HasPrefix(base, "../") {
 			continue
+		}
+		next := path.Join(here, base)
+		if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(next))); (err != nil || info.IsDir()) && !strings.HasSuffix(next, ".json") {
+			next += ".json"
+		}
+		if s.seen[next] {
+			continue // so a loop ends, and a file that many files extend is read once
 		}
 		if depth == maxExtends {
 			return fmt.Errorf("cannot read %s: extends goes more than %d levels deep", rel, maxExtends)
-		}
-		next := path.Join(here, bases[i])
-		if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(next))); (err != nil || info.IsDir()) && !strings.HasSuffix(next, ".json") {
-			next += ".json"
 		}
 		if err := s.read(dir, next, depth+1); err != nil {
 			return err
@@ -219,11 +227,26 @@ func (s *tsSettings) read(dir, rel string, depth int) error {
 	return nil
 }
 
-// jsonProblem adds the line number to a JSON syntax error.
+// jsonProblem adds the line number to a JSON syntax error, and names the
+// setting of a value with the wrong type.
 func jsonProblem(text string, err error) string {
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) && syntax.Offset <= int64(len(text)) {
 		return fmt.Sprintf("line %d: %v", 1+strings.Count(text[:syntax.Offset], "\n"), err)
+	}
+	var wrong *json.UnmarshalTypeError
+	if errors.As(err, &wrong) && wrong.Type != nil {
+		// Newer Go versions add the alias and the list index to Field, so a
+		// value inside paths is named by paths alone.
+		switch {
+		case wrong.Field == "":
+			return "the file is not a JSON object"
+		case strings.HasPrefix(wrong.Field, "compilerOptions.paths") && wrong.Type.Kind() != reflect.Map:
+			return "compilerOptions.paths: each entry must be a list of strings"
+		case wrong.Type.Kind() == reflect.String:
+			return wrong.Field + ": expected a string"
+		}
+		return wrong.Field + ": expected an object"
 	}
 	return err.Error()
 }
@@ -256,7 +279,7 @@ func stripJSONComments(text string) string {
 		case b[i] == '"':
 			i = jsonStringEnd(b, i)
 		case b[i] == '/' && i+1 < len(b) && b[i+1] == '/':
-			for ; i < len(b) && b[i] != '\n'; i++ {
+			for ; i < len(b) && b[i] != '\n' && b[i] != '\r'; i++ {
 				b[i] = ' '
 			}
 		case b[i] == '/' && i+1 < len(b) && b[i+1] == '*':
