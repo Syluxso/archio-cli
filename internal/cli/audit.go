@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -74,7 +76,7 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 		if auditText == "" {
 			compliance = append(compliance, "missing file audit: "+auditPath)
 		}
-		changed, usedGit, err := changeFiles(dir, auditBase)
+		changed, added, usedGit, err := changeFiles(dir, auditBase)
 		if err != nil {
 			fmt.Fprintln(out, "unknown ref "+auditBase)
 			return exitSilent()
@@ -104,7 +106,7 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 			}
 		}
 		if enabled(proj, "files") && usedGit && auditText != "" {
-			slop = append(slop, checkUnaskedFiles(archText, auditText, changed)...)
+			slop = append(slop, checkUnaskedFiles(archText, auditText, added)...)
 			summary = append(summary, "files")
 		}
 		if prText, err := readOptional(filepath.Join(dir, ".archio", "pr.yaml")); err != nil {
@@ -359,23 +361,67 @@ func requiredHeadingNorms(proj project.Project) map[string]struct{} {
 // checkUnaskedFiles reports a new file when no protocol sentence names it.
 // A file under .archio, a protocol file, and a Go file next to a module in
 // the allowed-use table are asked for.
-func checkUnaskedFiles(arch, audit string, changed []string) []string {
+func checkUnaskedFiles(arch, audit string, added []string) []string {
 	blob := arch + "\n" + audit
 	var problems []string
-	for _, rel := range changed {
+	for _, rel := range added {
 		if rel == "" || strings.HasPrefix(rel, ".archio/") || strings.HasPrefix(rel, ".git/") {
 			continue
 		}
 		if strings.HasSuffix(rel, ".md") || strings.HasSuffix(rel, ".go") || rel == "go.mod" || rel == "go.sum" {
 			continue
 		}
-		base := filepath.Base(rel)
-		if strings.Contains(blob, base) || strings.Contains(blob, rel) {
+		if namedInText(blob, rel) {
 			continue
 		}
 		problems = append(problems, "Slop. "+rel+" is not named in the protocol files.")
 	}
 	return problems
+}
+
+// namedInText reports whether text names rel: the whole path, a tail of it
+// that starts at a slash (such as the base name), or a folder that holds it.
+// A folder name ends in a slash, as in migrations/versions/. A name counts
+// only as a whole word, so types.py does not name s.py.
+func namedInText(text, rel string) bool {
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		if wordInText(text, strings.Join(parts[i:], "/")) {
+			return true
+		}
+	}
+	for i := 0; i < len(parts)-1; i++ {
+		for j := i + 1; j < len(parts); j++ {
+			if wordInText(text, strings.Join(parts[i:j], "/")+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wordInText reports whether name occurs in text with no path character
+// right before or after it. A leading ./ and a full stop after the name are
+// allowed.
+func wordInText(text, name string) bool {
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(name)
+		before, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(text[:start], "./"))
+		after, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[end:], "."))
+		if !pathRune(before) && !pathRune(after) {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+func pathRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '.' || r == '/'
 }
 
 func printAudit(out io.Writer, summary, compliance, slop, questions []string) error {
@@ -655,42 +701,48 @@ func auditMentions(text, section, word string) bool {
 	return false
 }
 
-func changeFiles(dir, base string) ([]string, bool, error) {
+// changeFiles returns every changed path, and the paths the change adds.
+// Outside git it returns the tree and no added paths.
+func changeFiles(dir, base string) ([]string, []string, bool, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if base != "" {
-			return nil, false, fmt.Errorf("unknown ref")
+			return nil, nil, false, fmt.Errorf("unknown ref")
 		}
-		return treeFiles(dir), false, nil
+		return treeFiles(dir), nil, false, nil
 	}
-	var files []string
+	var files, added []string
 	if base != "" {
-		text, err := gitOutput(dir, "diff", "--name-status", base+"...HEAD")
+		text, err := gitOutput(dir, "diff", "--name-status", "-z", base+"...HEAD")
 		if err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
-		files = append(files, diffNames(text)...)
+		files, added = diffNames(text)
 	}
-	text, err := gitOutput(dir, "status", "--porcelain", "-uall")
+	text, err := gitOutput(dir, "status", "--porcelain", "-z", "-uall")
 	if err != nil {
 		if base != "" {
-			return uniquePaths(files), true, nil
+			return uniquePaths(files), uniquePaths(added), true, nil
 		}
-		return treeFiles(dir), false, nil
+		return treeFiles(dir), nil, false, nil
 	}
-	for _, raw := range strings.Split(text, "\n") {
+	// With -z each entry is "XY path". A rename or copy entry is followed
+	// by its old path.
+	entries := strings.Split(text, "\x00")
+	for i := 0; i < len(entries); i++ {
+		raw := entries[i]
 		if len(raw) < 4 {
 			continue
 		}
-		path := strings.TrimSpace(raw[3:])
-		if i := strings.LastIndex(path, " -> "); i >= 0 {
-			path = strings.TrimSpace(path[i+4:])
+		code, path := raw[:2], filepath.ToSlash(raw[3:])
+		if strings.ContainsAny(code, "RC") {
+			i++
 		}
-		path = strings.Trim(path, `"`)
-		if path != "" {
-			files = append(files, filepath.ToSlash(path))
+		files = append(files, path)
+		if code == "??" || strings.ContainsAny(code, "ARC") {
+			added = append(added, path)
 		}
 	}
-	return uniquePaths(files), true, nil
+	return uniquePaths(files), uniquePaths(added), true, nil
 }
 
 func gitOutput(dir string, args ...string) (string, error) {
@@ -703,16 +755,32 @@ func gitOutput(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-func diffNames(text string) []string {
-	var files []string
-	for _, line := range strings.Split(text, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
+// diffNames reads git diff --name-status -z: a status, then the path. A
+// rename or copy has the old path, then the new one. It returns each path
+// as it is after the change, and the added paths: status A, and the new
+// path of R and C.
+func diffNames(text string) ([]string, []string) {
+	var files, added []string
+	fields := strings.Split(text, "\x00")
+	for i := 0; i+1 < len(fields); i++ {
+		status := fields[i]
+		if status == "" {
 			continue
 		}
-		files = append(files, filepath.ToSlash(fields[len(fields)-1]))
+		i++
+		if (status[0] == 'R' || status[0] == 'C') && i+1 < len(fields) {
+			i++
+		}
+		path := filepath.ToSlash(fields[i])
+		if path == "" {
+			continue
+		}
+		files = append(files, path)
+		if status[0] == 'A' || status[0] == 'R' || status[0] == 'C' {
+			added = append(added, path)
+		}
 	}
-	return files
+	return files, added
 }
 
 func uniquePaths(paths []string) []string {
