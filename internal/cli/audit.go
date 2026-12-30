@@ -74,9 +74,13 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 		if auditText == "" {
 			compliance = append(compliance, "missing file audit: "+auditPath)
 		}
+		if cmd.Flags().Changed("base") && strings.TrimSpace(auditBase) == "" {
+			fmt.Fprintln(out, "--base is empty")
+			return exitSilent()
+		}
 		changed, usedGit, err := changeFiles(dir, auditBase)
 		if err != nil {
-			fmt.Fprintln(out, "unknown ref "+auditBase)
+			fmt.Fprintln(out, err)
 			return exitSilent()
 		}
 		invariants := project.Heading(proj, "arch", "Invariants")
@@ -655,29 +659,36 @@ func auditMentions(text, section, word string) bool {
 	return false
 }
 
+// changeFiles lists the changed files. In a git repository a failed git
+// command is an error with git's own reason, never a quiet switch to the
+// tree. A base that git cannot resolve to a commit is an unknown ref.
 func changeFiles(dir, base string) ([]string, bool, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if base != "" {
-			return nil, false, fmt.Errorf("unknown ref")
+			return nil, false, fmt.Errorf("unknown ref %s", base)
 		}
 		return treeFiles(dir), false, nil
 	}
+	status, err := gitOutput(dir, "status", "--porcelain", "-uall")
+	if err != nil {
+		return nil, true, err
+	}
 	var files []string
 	if base != "" {
-		text, err := gitOutput(dir, "diff", "--name-status", base+"...HEAD")
+		// A ref never starts with "-", so such a value is not passed to git.
+		if strings.HasPrefix(base, "-") {
+			return nil, true, fmt.Errorf("unknown ref %s", base)
+		}
+		if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}"); err != nil {
+			return nil, true, fmt.Errorf("unknown ref %s", base)
+		}
+		text, err := gitOutput(dir, "diff", "--name-status", "--end-of-options", base+"...HEAD")
 		if err != nil {
 			return nil, true, err
 		}
 		files = append(files, diffNames(text)...)
 	}
-	text, err := gitOutput(dir, "status", "--porcelain", "-uall")
-	if err != nil {
-		if base != "" {
-			return uniquePaths(files), true, nil
-		}
-		return treeFiles(dir), false, nil
-	}
-	for _, raw := range strings.Split(text, "\n") {
+	for _, raw := range strings.Split(status, "\n") {
 		if len(raw) < 4 {
 			continue
 		}
@@ -693,14 +704,41 @@ func changeFiles(dir, base string) ([]string, bool, error) {
 	return uniquePaths(files), true, nil
 }
 
+// gitOutput runs git in dir. A failed run returns an error that names the
+// git command and git's reason, for example
+// "git status: fatal: not a git repository".
 func gitOutput(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("git %s: %s", args[0], gitReason(err))
 	}
 	return string(out), nil
+}
+
+// gitReason returns the first "fatal:" or "error:" line that git wrote to
+// stderr, else its first line, else the run error (for example when git is
+// not installed).
+func gitReason(err error) string {
+	exit, ok := err.(*exec.ExitError)
+	if !ok {
+		return err.Error()
+	}
+	first := ""
+	for _, line := range strings.Split(string(exit.Stderr), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "fatal:") || strings.HasPrefix(line, "error:") {
+			return line
+		}
+		if first == "" {
+			first = line
+		}
+	}
+	if first == "" {
+		return err.Error()
+	}
+	return first
 }
 
 func diffNames(text string) []string {
@@ -857,7 +895,7 @@ func fileInChange(name string, changed []string, usedGit bool) bool {
 func addedHeadings(dir, rel, base string) []string {
 	var headings []string
 	if base != "" {
-		if text, err := gitOutput(dir, "diff", "--unified=0", "--no-ext-diff", base+"...HEAD", "--", rel); err == nil {
+		if text, err := gitOutput(dir, "diff", "--unified=0", "--no-ext-diff", "--end-of-options", base+"...HEAD", "--", rel); err == nil {
 			headings = append(headings, plusHeadings(text)...)
 		}
 	}

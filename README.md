@@ -422,7 +422,7 @@ checks:
   - allowed
 ```
 
-In a git repository the change is the working tree. `--base <ref>` also reads `git diff <ref>...HEAD`, so a clean CI checkout of a branch is included. An unknown ref prints one line and exits 1:
+In a git repository the change is the working tree. `--base <ref>` also reads `git diff <ref>...HEAD`, so a clean CI checkout of a branch is included. That checkout needs the history back to the merge base, for example `fetch-depth: 0` in `actions/checkout`. When git fails, audit prints git's reason and exits 1. An empty `--base` prints `--base is empty` and exits 1. An unknown ref prints one line and exits 1:
 
 ```text
 $ archio audit --base no-such-ref
