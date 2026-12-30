@@ -3,7 +3,9 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -67,12 +69,28 @@ var detectCandidates = map[string][]string{
 func detect(dir string, p project.Project, cmd *cobra.Command) project.Project {
 	for i, file := range p.Files {
 		for _, candidate := range detectCandidates[file.Key] {
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(candidate))); err == nil {
-				p.Files[i].Path = candidate
-				fmt.Fprintf(cmd.OutOrStdout(), "found %s: %s\n", file.Key, candidate)
+			if found, ok := findName(dir, candidate); ok {
+				p.Files[i].Path = found
+				fmt.Fprintf(cmd.OutOrStdout(), "found %s: %s\n", file.Key, found)
 				break
 			}
 		}
 	}
 	return p
+}
+
+// findName looks for a file that matches candidate without regard to case,
+// so glossary.md matches GLOSSARY.md. It returns the name as it is on disk.
+func findName(dir, candidate string) (string, bool) {
+	folder, name := path.Split(candidate)
+	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(folder)))
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.EqualFold(entry.Name(), name) {
+			return folder + entry.Name(), true
+		}
+	}
+	return "", false
 }
