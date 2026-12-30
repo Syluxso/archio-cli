@@ -139,4 +139,11 @@ func TestKnownTermsSkipsHeaderRowsAndBoldSentences(t *testing.T) {
 			t.Errorf("%q is a known term", term)
 		}
 	}
+	top := knownTerms("| Word | Meaning |\n| --- | --- |\n| Owner | The owner. |\n")
+	if _, ok := top["word"]; ok {
+		t.Errorf("the header row on the first line gives the known term \"word\"")
+	}
+	if _, ok := top["owner"]; !ok {
+		t.Errorf("\"owner\" under a header on the first line is not a known term")
+	}
 }
