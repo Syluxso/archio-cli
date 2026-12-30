@@ -202,15 +202,14 @@ func TestAuditHelpMatchesTheReadme(t *testing.T) {
 func TestHealthHintListsOneHeadingPerLine(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		".archio/project.yaml": "version: 1\nexamples: .archio/examples\nfiles:\n  arch: archio.arch.md\nexceptions:\n  []\n",
-		"archio.arch.md": "# Arch\n\n## Bird's-eye view\n\n## Runtime shape\n\n## Steps, tools, blueprints\n\n## Versioning\n\n" +
-			"## Invariants\n\n## Allowed dependencies\n\n## Where a new thing goes\n\n## Entrance points\n",
+		".archio/project.yaml": "version: 1\nexamples: .archio/examples\nfiles:\n  audit: archio.audit.md\nexceptions:\n  []\n",
+		"archio.audit.md":      "# Audit\n\n## Compliance\n\n## Slop\n\n## Steps, tools, blueprints\n\n## Versioning\n\n## Report\n",
 	})
 	out, _, err := run(t, dir, "health")
 	smallFixSilent(t, err, out)
-	hint := "add to project.yaml headings: - \"arch:Module map=<one of these>\"\n" +
-		"headings in archio.arch.md:\n  Steps, tools, blueprints\n  Versioning\n"
-	if !strings.Contains(out, "missing section arch: Module map\n") || !strings.HasSuffix(out, hint) {
+	hint := "add to project.yaml headings: - \"audit:Questions=<one of these>\"\n" +
+		"headings in archio.audit.md:\n  Steps, tools, blueprints\n  Versioning\n"
+	if !strings.Contains(out, "missing section audit: Questions\n") || !strings.HasSuffix(out, hint) {
 		t.Fatalf("stdout:\n%s", out)
 	}
 }
