@@ -774,7 +774,8 @@ func checkBranch(name string, doc prDoc) (line, skip string, err error) {
 
 // patternRegexp turns a branch pattern into a regular expression. A { with
 // no } before the next { is plain text. Any other {name} that is not
-// {type}, {ticket-id}, or {slug} is an error.
+// {type}, {ticket-id}, or {slug} is an error. A pattern that does not
+// compile, for example one with an invalid UTF-8 byte, is an error too.
 func patternRegexp(doc prDoc) (*regexp.Regexp, error) {
 	var b strings.Builder
 	b.WriteString("^")
@@ -820,7 +821,11 @@ func patternRegexp(doc prDoc) (*regexp.Regexp, error) {
 		}
 	}
 	b.WriteString("$")
-	return regexp.MustCompile(b.String()), nil
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil, fmt.Errorf("bad pattern in .archio/pr.yaml: %w", err)
+	}
+	return re, nil
 }
 
 func treeFiles(dir string) []string {

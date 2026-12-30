@@ -39,6 +39,18 @@ func branchPatternEnds(t *testing.T, pattern string) {
 	}
 }
 
+// branchPatternNoPanic fails the test when patternRegexp panics. A test
+// calls it before audit reads the same pattern.
+func branchPatternNoPanic(t *testing.T, pattern string) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("pattern %q panicked: %v", pattern, r)
+		}
+	}()
+	_ = fmt.Sprint(patternRegexp(prDoc{Pattern: pattern}))
+}
+
 // branchChecksLine returns the first line of audit's output.
 func branchChecksLine(out string) string {
 	line, _, _ := strings.Cut(out, "\n")
@@ -89,6 +101,29 @@ func TestAuditDetachedHeadSkipsTheBranchCheck(t *testing.T) {
 	out, _, err = run(t, dir, "audit", "--branch", "wrong_name")
 	if err == nil || !strings.HasSuffix(branchChecksLine(out), ", branch") || !strings.Contains(out, "- Branch. wrong_name does not match") {
 		t.Fatalf("--branch: err=%v\n%s", err, out)
+	}
+}
+
+func TestAuditUnbornBranchSkipsTheBranchCheck(t *testing.T) {
+	dir := branchCheckRepo(t, "feature/{ticket-id}-{slug}", "work")
+	gitRun(t, dir, "checkout", "-q", "--orphan", "wrong_name")
+	out, errText, _ := run(t, dir, "audit")
+	if strings.Contains(branchChecksLine(out), "branch") || strings.Contains(out, "Branch.") || errText != "branch skipped: no branch name (pass --branch)\n" {
+		t.Fatalf("stdout:\n%s\nstderr:\n%s", out, errText)
+	}
+}
+
+func TestBranchPatternInvalidUTF8IsAnError(t *testing.T) {
+	branchPatternNoPanic(t, "feat/\xff")
+	dir := branchCheckRepo(t, "feat/{slug}", "feat/ok")
+	// Unquoted, so the reader keeps the byte as it is.
+	pr := "from: dev\ninto: main\npattern: feat/\xff\n"
+	if err := os.WriteFile(filepath.Join(dir, ".archio", "pr.yaml"), []byte(pr), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, dir, "audit")
+	if err == nil || !strings.HasPrefix(out, "bad pattern in .archio/pr.yaml: ") || strings.Count(out, "\n") != 1 {
+		t.Fatalf("err=%v\n%q", err, out)
 	}
 }
 
