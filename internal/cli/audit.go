@@ -374,7 +374,11 @@ func checkUnaskedFiles(arch, audit string, added []string) []string {
 		if namedInText(blob, rel) {
 			continue
 		}
-		problems = append(problems, "Slop. "+rel+" is not named in the protocol files.")
+		name := rel
+		if strings.ContainsFunc(rel, unicode.IsControl) {
+			name = strconv.Quote(rel)
+		}
+		problems = append(problems, "Slop. "+name+" is not named in the protocol files.")
 	}
 	return problems
 }
@@ -401,16 +405,25 @@ func namedInText(text, rel string) bool {
 }
 
 // wordInText reports whether name occurs in text with no path character
-// right before or after it. A leading ./ and a full stop after the name are
-// allowed.
+// right before or after it. A leading ./ or /, and a full stop after the
+// name, are allowed. An empty name is never in the text.
 func wordInText(text, name string) bool {
+	if name == "" {
+		return false
+	}
 	for from := 0; from < len(text); {
 		i := strings.Index(text[from:], name)
 		if i < 0 {
 			return false
 		}
 		start, end := from+i, from+i+len(name)
-		before, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(text[:start], "./"))
+		head := text[:start]
+		if strings.HasSuffix(head, "./") {
+			head = strings.TrimSuffix(head, "./")
+		} else {
+			head = strings.TrimSuffix(head, "/")
+		}
+		before, _ := utf8.DecodeLastRuneInString(head)
 		after, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[end:], "."))
 		if !pathRune(before) && !pathRune(after) {
 			return true
@@ -756,9 +769,9 @@ func gitOutput(dir string, args ...string) (string, error) {
 }
 
 // diffNames reads git diff --name-status -z: a status, then the path. A
-// rename or copy has the old path, then the new one. It returns each path
-// as it is after the change, and the added paths: status A, and the new
-// path of R and C.
+// rename or copy has the old path, then the new one. It returns every path
+// in the diff (for R and C the new path), and the added paths: status A,
+// and the new path of R and C.
 func diffNames(text string) ([]string, []string) {
 	var files, added []string
 	fields := strings.Split(text, "\x00")

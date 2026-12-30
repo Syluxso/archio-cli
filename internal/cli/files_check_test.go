@@ -156,12 +156,27 @@ func TestFilesCheckMatchesWholeNames(t *testing.T) {
 		{"Names: `app/core/my file.py` and «über.py».", "app/core/my file.py", false},
 		{"Names: `app/core/my file.py` and «über.py».", "app/x/über.py", false},
 		{"Names: `app/core/my file.py` and «über.py».", "app/x/ber.py", true},
+		{filesCheckArch, "vendor/lib/", true},
+		{"The vendored code goes in `lib/`.", "vendor/lib/", false},
+		{"Shared types live in `/app/core/types.py`.", "app/core/types.py", false},
+		{"Shared types live in `/app/core/types.py`.", "lib/core/types.py", true},
 	}
 	for _, tc := range cases {
 		got := checkUnaskedFiles(tc.text, "", []string{tc.rel})
 		if (len(got) > 0) != tc.slop {
 			t.Errorf("%q in %q: slop=%v, want %v", tc.rel, tc.text, len(got) > 0, tc.slop)
 		}
+	}
+}
+
+func TestFilesCheckQuotesAControlCharacter(t *testing.T) {
+	got := checkUnaskedFiles(filesCheckArch, "", []string{"app/x/a\nb.py", "app/x/ü.py"})
+	want := []string{
+		`Slop. "app/x/a\nb.py" is not named in the protocol files.`,
+		"Slop. app/x/ü.py is not named in the protocol files.",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
