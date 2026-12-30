@@ -889,9 +889,12 @@ func inHead(dir, rel string) bool {
 	return err == nil
 }
 
+// diffColorRE matches the color codes that color.ui=always adds to a diff.
+var diffColorRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
 func plusHeadings(diff string) []string {
 	var headings []string
-	for _, line := range strings.Split(diff, "\n") {
+	for _, line := range strings.Split(diffColorRE.ReplaceAllString(diff, ""), "\n") {
 		if strings.HasPrefix(line, "+") {
 			headings = append(headings, markdownHeading(strings.TrimPrefix(line, "+"))...)
 		}

@@ -73,6 +73,26 @@ func TestTermsCheckEditAsksOnlyTheAddedHeading(t *testing.T) {
 	}
 }
 
+func TestTermsCheckReadsAColoredDiff(t *testing.T) {
+	dir := t.TempDir()
+	termsCheckFixture(t, dir, map[string]string{
+		"archio.arch.md":     termsCheckArch,
+		"archio.glossary.md": termsCheckGlossary,
+	})
+	gitRun(t, dir, "config", "color.ui", "always")
+	writeTree(t, dir, map[string]string{"archio.arch.md": termsCheckArch + "\n## Retry budget\n\nx\n"})
+	want := []string{"- Retry budget is not in archio.glossary.md."}
+	out, _, err := run(t, dir, "audit")
+	if err == nil || !reflect.DeepEqual(termsQuestions(out), want) {
+		t.Fatalf("working tree: err=%v\n%s", err, out)
+	}
+	gitRun(t, dir, "commit", "-q", "-am", "heading")
+	out, _, err = run(t, dir, "audit", "--base", "main")
+	if err == nil || !reflect.DeepEqual(termsQuestions(out), want) {
+		t.Fatalf("--base main: err=%v\n%s", err, out)
+	}
+}
+
 func TestTermsCheckReadsAFileThatHeadDoesNotHoldWhole(t *testing.T) {
 	dir := t.TempDir()
 	termsCheckFixture(t, dir, map[string]string{"archio.glossary.md": termsCheckGlossary})
