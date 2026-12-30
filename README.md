@@ -431,7 +431,7 @@ unknown ref no-such-ref
 
 `--branch <name>` checks that name against the pattern in `.archio/pr.yaml`. Without the flag, audit uses the current branch. It skips `from`, `into`, and a detached `HEAD`. A mismatch is a Compliance line: `Branch. feat/123-x does not match feature/{ticket-id}-{slug}`.
 
-Questions look at new headings in the mapped arch file. `terms_from` adds more paths. Known terms are `##` headings, `###` headings, a bold lead word, and the first cell of a table row. `.archio/`, examples, the audit file, and the pr file are skipped. Required headings are skipped.
+Questions look at new headings in the mapped arch file. `terms_from` adds more paths. For a file that HEAD holds, a new heading is one on an added line of the `--base` diff or of the working tree diff. A file that HEAD does not hold is read whole. Known terms are `##` headings, `###` headings, a bold lead word, and the first cell of a table row. Bold marks and backticks around that cell are removed. A table's header row is not a term. A bold lead that ends with a period is a sentence, not a term. `.archio/`, examples, the audit file, and the pr file are skipped. Required headings are skipped.
 
 The allowed-use table may set `module_root`. A row name with no slash is then `module_root` plus that name. A parenthetical note is removed before the cell is read. `nothing` means an empty allow list only when the cleaned cell starts with `nothing`. A file may import its own module. A `.py` file is scanned by line. An import that matches no row is ignored.
 

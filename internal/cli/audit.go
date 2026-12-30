@@ -866,6 +866,11 @@ func addedHeadings(dir, rel, base string) []string {
 		if base != "" && len(headings) > 0 {
 			return headings
 		}
+		// When HEAD holds the file, its diffs show every new heading.
+		// A file that HEAD does not hold is read whole.
+		if err == nil && inHead(dir, rel) {
+			return headings
+		}
 		body, readErr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
 		if readErr != nil {
 			return headings
@@ -876,6 +881,12 @@ func addedHeadings(dir, rel, base string) []string {
 		return headings
 	}
 	return append(headings, plusHeadings(text)...)
+}
+
+// inHead reports whether the HEAD commit holds rel.
+func inHead(dir, rel string) bool {
+	_, err := gitOutput(dir, "cat-file", "-e", "HEAD:"+filepath.ToSlash(rel))
+	return err == nil
 }
 
 func plusHeadings(diff string) []string {
@@ -906,7 +917,8 @@ func knownTerms(glossary string) map[string]struct{} {
 			found[project.Norm(value)] = struct{}{}
 		}
 	}
-	for _, raw := range strings.Split(glossary, "\n") {
+	lines := strings.Split(glossary, "\n")
+	for i, raw := range lines {
 		line := strings.TrimSpace(raw)
 		switch {
 		case strings.HasPrefix(line, "### "):
@@ -918,7 +930,10 @@ func knownTerms(glossary string) map[string]struct{} {
 			if len(cells) == 0 || strings.Trim(cells[0], "- ") == "" {
 				continue
 			}
-			add(cells[0])
+			if i+1 < len(lines) && tableRule(lines[i+1]) {
+				continue
+			}
+			add(unbold(cells[0]))
 		default:
 			rest := line
 			if strings.HasPrefix(rest, "- ") || strings.HasPrefix(rest, "* ") {
@@ -926,13 +941,30 @@ func knownTerms(glossary string) map[string]struct{} {
 			}
 			if strings.HasPrefix(rest, "**") {
 				end := strings.Index(rest[2:], "**")
-				if end >= 0 {
+				if end >= 0 && !strings.HasSuffix(strings.TrimSpace(rest[2:2+end]), ".") {
 					add(rest[2 : 2+end])
 				}
 			}
 		}
 	}
 	return found
+}
+
+// tableRule reports whether line is the row of dashes under a table header.
+func tableRule(line string) bool {
+	line = strings.TrimSpace(line)
+	return strings.HasPrefix(line, "|") && strings.Contains(line, "-") && strings.Trim(line, "|-: ") == ""
+}
+
+// unbold removes backticks and one pair of bold marks around a cell.
+func unbold(cell string) string {
+	cell = strings.Trim(cell, " `")
+	inner, front := strings.CutPrefix(cell, "**")
+	inner, back := strings.CutSuffix(inner, "**")
+	if front && back {
+		return inner
+	}
+	return cell
 }
 
 func pyImports(path, rel string) ([]string, error) {
