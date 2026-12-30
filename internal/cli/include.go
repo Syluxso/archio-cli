@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +20,9 @@ var includeCmd = &cobra.Command{
 include does not replace a file that is already there. The node pack
 writes test/archio.architecture.test.js. It also writes the mapped pr
 file when that file is absent. The default path is archio.pr.md. Other
-languages are not packed.`,
+languages are not packed. A pack name holds only lower-case letters,
+digits, and dashes. include does not write through a symlink or outside
+the current directory.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) != 1 || args[0] == "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), "name a language, for example: archio include node")
@@ -27,7 +30,7 @@ languages are not packed.`,
 		}
 		lang := args[0]
 		pack := filepath.ToSlash(filepath.Join("packs", lang))
-		if _, err := fs.Stat(bundle.FS, pack); err != nil {
+		if info, err := fs.Stat(bundle.FS, pack); !packNameRE.MatchString(lang) || err != nil || !info.IsDir() {
 			fmt.Fprintf(cmd.ErrOrStderr(), "no language pack: %s\n", lang)
 			return exitSilent()
 		}
@@ -35,7 +38,7 @@ languages are not packed.`,
 		if err != nil {
 			return err
 		}
-		written, err := copyTree(bundle.FS, pack, dir)
+		written, err := copyTree(bundle.FS, pack, dir, dir)
 		if err != nil {
 			return err
 		}
@@ -49,3 +52,7 @@ languages are not packed.`,
 		return seedPullRequest(cmd, dir)
 	},
 }
+
+// packNameRE is the form of a pack folder name. A name such as .. or
+// node/test would otherwise name another folder of the bundle.
+var packNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
