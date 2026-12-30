@@ -269,7 +269,7 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 			}
 		}
 	}
-	return problems
+	return append(resolver.configProblems(), problems...)
 }
 
 // slashed writes a PHP namespace in a deny cell with / so it matches an import.
