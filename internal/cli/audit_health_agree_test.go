@@ -117,8 +117,8 @@ func TestAuditNamesAMissingFileOnlyWhenACheckReadsIt(t *testing.T) {
 			withAudit: true, notWant: "missing file arch",
 		},
 		{
-			name: "arch key, rules check on",
-			keys: []string{"arch", "audit", "glossary"},
+			name:      "arch key, rules check on",
+			keys:      []string{"arch", "audit", "glossary"},
 			withAudit: true, want: "- missing file arch: archio.arch.md\n",
 		},
 	}
@@ -285,5 +285,31 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 				t.Fatalf("health does not print %q, err=%v:\n%s", tc.want, err, health)
 			}
 		})
+	}
+}
+
+// Audit names a missing section only when health requires it, so the two
+// still agree when the list of required arch sections changes.
+func TestAuditSkipsASectionHealthDoesNotRequire(t *testing.T) {
+	saved := sections["arch"]
+	t.Cleanup(func() { sections["arch"] = saved })
+	var kept []string
+	for _, section := range saved {
+		if section != "Allowed dependencies" {
+			kept = append(kept, section)
+		}
+	}
+	sections["arch"] = kept
+	dir := t.TempDir()
+	p := agreeProject("arch", "audit", "glossary")
+	p.Checks = []string{"rules", "allowed"}
+	writeAgreeFixture(t, dir, p, agreeArch("## Invariants", "## Use table"), true, false)
+	out, _, err := run(t, dir, "audit")
+	if err != nil || strings.Contains(out, "missing section") || !strings.HasSuffix(out, "\nok\n") {
+		t.Fatalf("audit err=%v\n%s", err, out)
+	}
+	health, _, err := run(t, dir, "health")
+	if err != nil || strings.Contains(health, "Allowed dependencies") {
+		t.Fatalf("health err=%v\n%s", err, health)
 	}
 }

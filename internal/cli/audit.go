@@ -464,8 +464,9 @@ func fileNeeded(p project.Project, key string) bool {
 
 // missingSections names each arch section a check needs and the arch file
 // lacks, with the words health uses. It speaks for a check that checks:
-// lists, or for a section that headings: maps. Otherwise the check is
-// skipped with no line, because a check runs only when its input exists.
+// lists, or for a section that headings: maps, and only for a section
+// health requires. Otherwise the check is skipped with no line, because a
+// check runs only when its input exists.
 func missingSections(p project.Project, arch string) []string {
 	if arch == "" || project.Except(p, "arch") {
 		return nil
@@ -475,7 +476,7 @@ func missingSections(p project.Project, arch string) []string {
 		{"rules", "Invariants"},
 		{"allowed", "Allowed dependencies"},
 	} {
-		if !enabled(p, need.check) || project.Except(p, "arch:"+need.section) {
+		if !enabled(p, need.check) || !healthRequires("arch", need.section) || project.Except(p, "arch:"+need.section) {
 			continue
 		}
 		have := project.Heading(p, "arch", need.section)
@@ -487,6 +488,16 @@ func missingSections(p project.Project, arch string) []string {
 		lines = append(lines, "missing section "+sectionLabel("arch", need.section, have))
 	}
 	return lines
+}
+
+// healthRequires reports whether health requires section in the key file.
+func healthRequires(key, section string) bool {
+	for _, want := range sections[key] {
+		if want == section {
+			return true
+		}
+	}
+	return false
 }
 
 var mainRuleRE = regexp.MustCompile("(?i)only\\s+`main`\\s+package is\\s+`([^`]+)`")
