@@ -9,17 +9,50 @@ import (
 	"github.com/Syluxso/archio-cli/internal/project"
 )
 
-// agreeArch is an arch file with every section health requires.
-// invariants and allowed are the heading lines of the two sections that
-// audit reads.
+const agreeTable = "| Module | May use |\n| --- | --- |\n| cmd/app | nothing in this module |\n\n"
+
+// agreeArch is an arch file with a heading for every section health
+// requires. invariants and allowed are the heading lines of the two
+// sections audit reads. A rule follows invariants and a table follows
+// allowed.
 func agreeArch(invariants, allowed string) string {
-	return "# Arch\n\n## Bird's-eye view\n\nx\n\n## Runtime shape\n\nx\n\n## Module map\n\nx\n\n" +
-		invariants + "\n\n1. The only `main` package is `cmd/app`.\n\n" +
-		allowed + "\n\n| Module | May use |\n| --- | --- |\n| cmd/app | nothing in this module |\n\n" +
-		"## Where a new thing goes\n\nx\n\n## Entrance points\n\nx\n"
+	var b strings.Builder
+	b.WriteString("# Arch\n\n")
+	wroteAllowed := false
+	for _, section := range sections["arch"] {
+		switch section {
+		case "Invariants":
+			b.WriteString(invariants + "\n\n1. The only `main` package is `cmd/app`.\n\n")
+		case "Allowed dependencies":
+			b.WriteString(allowed + "\n\n" + agreeTable)
+			wroteAllowed = true
+		default:
+			b.WriteString("## " + section + "\n\nx\n\n")
+		}
+	}
+	if !wroteAllowed {
+		b.WriteString(allowed + "\n\n" + agreeTable)
+	}
+	return b.String()
 }
 
 const agreeForbidden = "Allowed dependencies. cmd/app/use.go imports github.com/other/sdk. cmd/app may use: nothing in this module."
+
+// forbiddenImport is an import the allowed-use table does not allow.
+var forbiddenImport = map[string]string{"cmd/app/use.go": "package main\n\nimport \"github.com/other/sdk\"\n"}
+
+// secondMain is a main package outside cmd/app, which breaks rule 1.
+var secondMain = map[string]string{"cmd/other/main.go": "package main\n"}
+
+// agreeRequired reports whether health requires section in the arch file.
+func agreeRequired(section string) bool {
+	for _, want := range sections["arch"] {
+		if want == section {
+			return true
+		}
+	}
+	return false
+}
 
 // agreeProject lists the given file keys with the default paths.
 func agreeProject(keys ...string) project.Project {
@@ -36,9 +69,9 @@ func agreeProject(keys ...string) project.Project {
 }
 
 // writeAgreeFixture writes project.yaml from p, a glossary, cmd/app, the
-// arch file when arch is not empty, and the audit file when withAudit is
-// true. forbidden adds an import the allowed-use table does not allow.
-func writeAgreeFixture(t *testing.T, dir string, p project.Project, arch string, withAudit, forbidden bool) {
+// arch file when arch is not empty, the audit file when withAudit is
+// true, and the extra files.
+func writeAgreeFixture(t *testing.T, dir string, p project.Project, arch string, withAudit bool, extra map[string]string) {
 	t.Helper()
 	files := map[string]string{
 		".archio/project.yaml": project.Write(p),
@@ -51,8 +84,8 @@ func writeAgreeFixture(t *testing.T, dir string, p project.Project, arch string,
 	if withAudit {
 		files["archio.audit.md"] = "# Audit\n\n## Compliance\n\nx\n\n## Slop\n\nx\n\n## Questions\n\nx\n\n## Report\n\nx\n"
 	}
-	if forbidden {
-		files["cmd/app/use.go"] = "package main\n\nimport \"github.com/other/sdk\"\n"
+	for rel, body := range extra {
+		files[rel] = body
 	}
 	for rel, body := range files {
 		full := filepath.Join(dir, filepath.FromSlash(rel))
@@ -128,7 +161,7 @@ func TestAuditNamesAMissingFileOnlyWhenACheckReadsIt(t *testing.T) {
 			p := agreeProject(tc.keys...)
 			p.Exceptions = tc.except
 			p.Checks = tc.checks
-			writeAgreeFixture(t, dir, p, tc.arch, tc.withAudit, false)
+			writeAgreeFixture(t, dir, p, tc.arch, tc.withAudit, nil)
 			out, _, err := run(t, dir, "audit")
 			if tc.want != "" && !strings.Contains(out, tc.want) {
 				t.Fatalf("audit does not print %q:\n%s", tc.want, out)
@@ -152,68 +185,68 @@ func TestAuditNamesAMissingFileOnlyWhenACheckReadsIt(t *testing.T) {
 	}
 }
 
-// Health and audit find the same Allowed dependencies section. When health
-// prints it ok, audit reads the table. When health prints it missing,
-// audit prints the same missing line, because checks: lists allowed.
+// Health and audit find the same Invariants section. When health prints
+// it ok, audit runs the rule. When health prints it missing, audit prints
+// the same missing line, because checks: lists rules.
 func TestHealthAndAuditReadTheSameHeadings(t *testing.T) {
 	forms := []struct {
 		name  string
 		line  string
 		found bool
 	}{
-		{"one space", "## Allowed dependencies", true},
-		{"two spaces", "##  Allowed dependencies", true},
-		{"tab", "##\tAllowed dependencies", true},
-		{"trailing spaces", "## Allowed dependencies  ", true},
-		{"indented", "   ## Allowed dependencies", true},
-		{"name on the next line", "##\nAllowed dependencies", false},
+		{"one space", "## Invariants", true},
+		{"two spaces", "##  Invariants", true},
+		{"tab", "##\tInvariants", true},
+		{"trailing spaces", "## Invariants  ", true},
+		{"indented", "   ## Invariants", true},
+		{"name on the next line", "##\nInvariants", false},
 	}
 	for _, form := range forms {
 		t.Run(form.name, func(t *testing.T) {
 			dir := t.TempDir()
 			p := agreeProject("arch", "audit", "glossary")
 			p.Checks = []string{"rules", "allowed"}
-			writeAgreeFixture(t, dir, p, agreeArch("## Invariants", form.line), true, true)
+			writeAgreeFixture(t, dir, p, agreeArch(form.line, "## Allowed dependencies"), true, secondMain)
 			health, _, healthErr := run(t, dir, "health")
 			audit, _, auditErr := run(t, dir, "audit")
 			if auditErr == nil {
 				t.Fatalf("audit exited 0:\n%s\nhealth:\n%s", audit, health)
 			}
 			if form.found {
-				if healthErr != nil || !strings.Contains(health, "\nsection arch: Allowed dependencies ok\n") {
+				if healthErr != nil || !strings.Contains(health, "\nsection arch: Invariants ok\n") {
 					t.Fatalf("health err=%v:\n%s", healthErr, health)
 				}
-				if !strings.Contains(audit, "- "+agreeForbidden+"\n") {
-					t.Fatalf("audit does not name the import:\n%s", audit)
+				if !strings.Contains(audit, "rules (1 of 1 checkable)") || !strings.Contains(audit, "cmd/other/main.go is package main.") {
+					t.Fatalf("audit does not run the rule:\n%s", audit)
 				}
 				return
 			}
-			missing := "missing section arch: Allowed dependencies\n"
+			missing := "missing section arch: Invariants\n"
 			if healthErr == nil || !strings.Contains(health, "\n"+missing) {
 				t.Fatalf("health err=%v:\n%s", healthErr, health)
 			}
-			if !strings.Contains(audit, "- "+missing) || strings.Contains(audit, agreeForbidden) {
+			if !strings.Contains(audit, "- "+missing) || strings.Contains(audit, "is package main.") {
 				t.Fatalf("audit:\n%s\nhealth:\n%s", audit, health)
 			}
 		})
 	}
 }
 
-// The rules check reads an Invariants heading written with two spaces or
-// a tab, as health does.
-func TestAuditReadsInvariantsAfterTwoSpacesOrATab(t *testing.T) {
-	for name, line := range map[string]string{"two spaces": "##  Invariants", "tab": "##\tInvariants"} {
+// The allowed check reads its table under a heading written with two
+// spaces or a tab after "##", while health prints ok on the same files.
+func TestAuditReadsTheAllowedTableAfterTwoSpacesOrATab(t *testing.T) {
+	for name, line := range map[string]string{"two spaces": "##  Allowed dependencies", "tab": "##\tAllowed dependencies"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeAgreeFixture(t, dir, agreeProject("arch", "audit", "glossary"), agreeArch(line, "## Allowed dependencies"), true, false)
-			if err := os.MkdirAll(filepath.Join(dir, "cmd", "other"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "cmd", "other", "main.go"), []byte("package main\n"), 0o644); err != nil {
-				t.Fatal(err)
+			p := agreeProject("arch", "audit", "glossary")
+			p.Checks = []string{"rules", "allowed"}
+			writeAgreeFixture(t, dir, p, agreeArch("## Invariants", line), true, forbiddenImport)
+			health, _, err := run(t, dir, "health")
+			if err != nil || !strings.HasSuffix(health, "\nok\n") {
+				t.Fatalf("health err=%v, want ok:\n%s", err, health)
 			}
 			out, _, err := run(t, dir, "audit")
-			if err == nil || !strings.Contains(out, "rules (1 of 1 checkable)") || !strings.Contains(out, "cmd/other/main.go is package main.") {
+			if err == nil || !strings.Contains(out, "allowed (1 rows)") || !strings.Contains(out, "- "+agreeForbidden+"\n") {
 				t.Fatalf("err=%v\n%s", err, out)
 			}
 		})
@@ -222,9 +255,11 @@ func TestAuditReadsInvariantsAfterTwoSpacesOrATab(t *testing.T) {
 
 // A section that a listed check needs, or a mapped section, gives the
 // missing line health prints. Otherwise audit skips the check with no
-// line, as the README says.
+// line, as the README says. A section health does not require gives no
+// line either.
 func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
-	alias := []project.Alias{{Key: "arch", Want: "Allowed dependencies", Have: "Module dependencies"}}
+	allowedAlias := []project.Alias{{Key: "arch", Want: "Allowed dependencies", Have: "Module dependencies"}}
+	rulesAlias := []project.Alias{{Key: "arch", Want: "Invariants", Have: "Rules"}}
 	noTable := agreeArch("## Invariants", "## Use table")
 	cases := []struct {
 		name     string
@@ -232,23 +267,28 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 		checks   []string
 		headings []project.Alias
 		except   []string
+		section  string // the required section the line names
 		want     string // the line health and audit both print, or ""
 	}{
 		{
 			name: "allowed listed", arch: noTable, checks: []string{"rules", "allowed"},
-			want: "missing section arch: Allowed dependencies",
+			section: "Allowed dependencies", want: "missing section arch: Allowed dependencies",
 		},
 		{
 			name: "rules listed", arch: agreeArch("## Rules", "## Allowed dependencies"), checks: []string{"rules"},
-			want: "missing section arch: Invariants",
+			section: "Invariants", want: "missing section arch: Invariants",
 		},
 		{
-			name: "allowed mapped and listed", arch: noTable, checks: []string{"rules", "allowed"}, headings: alias,
-			want: "missing section arch: Allowed dependencies (Module dependencies)",
+			name: "allowed mapped and listed", arch: noTable, checks: []string{"rules", "allowed"}, headings: allowedAlias,
+			section: "Allowed dependencies", want: "missing section arch: Allowed dependencies (Module dependencies)",
 		},
 		{
-			name: "allowed mapped, no checks list", arch: noTable, headings: alias,
-			want: "missing section arch: Allowed dependencies (Module dependencies)",
+			name: "allowed mapped, no checks list", arch: noTable, headings: allowedAlias,
+			section: "Allowed dependencies", want: "missing section arch: Allowed dependencies (Module dependencies)",
+		},
+		{
+			name: "rules mapped, no checks list", arch: agreeArch("## Other", "## Allowed dependencies"), headings: rulesAlias,
+			section: "Invariants", want: "missing section arch: Invariants (Rules)",
 		},
 		{
 			name: "neither listed nor mapped", arch: noTable,
@@ -264,25 +304,29 @@ func TestAuditNamesAMissingSectionAsHealthDoes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			want := tc.want
+			if want != "" && !agreeRequired(tc.section) {
+				want = ""
+			}
 			dir := t.TempDir()
 			p := agreeProject("arch", "audit", "glossary")
 			p.Checks = tc.checks
 			p.Headings = tc.headings
 			p.Exceptions = tc.except
-			writeAgreeFixture(t, dir, p, tc.arch, true, false)
+			writeAgreeFixture(t, dir, p, tc.arch, true, nil)
 			out, _, err := run(t, dir, "audit")
-			if tc.want == "" {
+			if want == "" {
 				if err != nil || strings.Contains(out, "missing section") || !strings.HasSuffix(out, "\nok\n") {
 					t.Fatalf("err=%v\n%s", err, out)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(out, "\n- "+tc.want+"\n") || strings.Count(out, "missing section") != 1 {
-				t.Fatalf("audit does not print %q once, err=%v:\n%s", tc.want, err, out)
+			if err == nil || !strings.Contains(out, "\n- "+want+"\n") || strings.Count(out, "missing section") != 1 {
+				t.Fatalf("audit does not print %q once, err=%v:\n%s", want, err, out)
 			}
 			health, _, err := run(t, dir, "health")
-			if err == nil || !strings.Contains(health, "\n"+tc.want+"\n") {
-				t.Fatalf("health does not print %q, err=%v:\n%s", tc.want, err, health)
+			if err == nil || !strings.Contains(health, "\n"+want+"\n") {
+				t.Fatalf("health does not print %q, err=%v:\n%s", want, err, health)
 			}
 		})
 	}
@@ -303,7 +347,7 @@ func TestAuditSkipsASectionHealthDoesNotRequire(t *testing.T) {
 	dir := t.TempDir()
 	p := agreeProject("arch", "audit", "glossary")
 	p.Checks = []string{"rules", "allowed"}
-	writeAgreeFixture(t, dir, p, agreeArch("## Invariants", "## Use table"), true, false)
+	writeAgreeFixture(t, dir, p, agreeArch("## Invariants", "## Use table"), true, nil)
 	out, _, err := run(t, dir, "audit")
 	if err != nil || strings.Contains(out, "missing section") || !strings.HasSuffix(out, "\nok\n") {
 		t.Fatalf("audit err=%v\n%s", err, out)
