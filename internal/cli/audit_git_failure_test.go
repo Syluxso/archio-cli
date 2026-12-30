@@ -124,8 +124,7 @@ func TestAuditNamesTheGitErrorInAShallowClone(t *testing.T) {
 		url = "/" + url
 	}
 	shallow := filepath.Join(t.TempDir(), "shallow")
-	gitRun(t, src, "clone", "-q", "--depth", "1", "--no-single-branch", "file://"+url, shallow)
-	gitRun(t, shallow, "checkout", "-q", "-b", "topic", "origin/topic")
+	gitRun(t, src, "clone", "-q", "--depth", "1", "--no-single-branch", "--branch", "topic", "file://"+url, shallow)
 	out, _, err := run(t, shallow, "audit", "--base", "origin/main")
 	if err == nil || !strings.Contains(out, "no merge base") || strings.Contains(out, "unknown ref") {
 		t.Fatalf("shallow: err=%v\n%s", err, out)
