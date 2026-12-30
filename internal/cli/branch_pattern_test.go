@@ -113,7 +113,7 @@ func TestAuditUnbornBranchSkipsTheBranchCheck(t *testing.T) {
 	}
 }
 
-func TestBranchPatternInvalidUTF8IsAnError(t *testing.T) {
+func TestBranchPatternBadByteIsAnError(t *testing.T) {
 	branchPatternNoPanic(t, "feat/\xff")
 	dir := branchCheckRepo(t, "feat/{slug}", "feat/ok")
 	// Unquoted, so the reader keeps the byte as it is.
