@@ -933,7 +933,7 @@ func knownTerms(glossary string) map[string]struct{} {
 			if len(cells) == 0 || strings.Trim(cells[0], "- ") == "" {
 				continue
 			}
-			if tableHeader(lines, i) {
+			if headerRowAt(lines, i) {
 				continue
 			}
 			add(unbold(cells[0]))
@@ -953,9 +953,9 @@ func knownTerms(glossary string) map[string]struct{} {
 	return found
 }
 
-// tableHeader reports whether lines[i] is the header row of a table: the
+// headerRowAt reports whether lines[i] is the header row of a table: the
 // first row of the table, with a row of dashes under it.
-func tableHeader(lines []string, i int) bool {
+func headerRowAt(lines []string, i int) bool {
 	if i+1 >= len(lines) || !tableRule(lines[i+1]) {
 		return false
 	}
