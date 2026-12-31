@@ -48,7 +48,7 @@ Use "archio [command] --help" for more information about a command.
 
 ```text
 $ archio --version
-archio version 0.1.0
+archio version 1.0.5
 ```
 
 An unknown command exits 1:

@@ -10,7 +10,7 @@ import (
 )
 
 // Version is the build shown by archio --version.
-var Version = "0.1.0"
+var Version = "1.0.5"
 
 // silent is an exit that already printed its own lines. Execute does not
 // add an "error:" prefix for it.
