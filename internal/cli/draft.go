@@ -179,8 +179,11 @@ func draftBrief(dir string, p project.Project, counts map[string]int) string {
 	arch := filePath(p, "arch", "archio.arch.md")
 	glossary := filePath(p, "glossary", "archio.glossary.md")
 	audit := filePath(p, "audit", "archio.audit.md")
-	fmt.Fprintf(&b, "\nTake module names, entrances, and rules from this code. A rule in %s has to be something archio health or a test can check.\n", arch)
-	fmt.Fprintf(&b, "%s lists only terms this code uses. %s stays the review procedure.\n", glossary, audit)
+	fmt.Fprintf(&b, "\nList every source directory before you write a sentence. Zones is one row per directory. Fill May use from the import lines.\n")
+	fmt.Fprintf(&b, "Write as many numbered rules as there are facts. Do not stop at a handful. A rule in %s names a file, a symbol, or a command you opened.\n", arch)
+	fmt.Fprintf(&b, "%s lists the word in the code, then the class or table name. %s stays the review procedure.\n", glossary, audit)
+	b.WriteString("Bird's-eye view and Entrance points name the same entrances.\n")
+	b.WriteString("Do not copy an example sentence into the file.\n")
 	lang := mainLanguage(counts)
 	pack := packName(lang)
 	if _, err := fs.Stat(bundle.FS, "packs/"+pack); err == nil {
@@ -188,7 +191,7 @@ func draftBrief(dir string, p project.Project, counts map[string]int) string {
 	} else {
 		fmt.Fprintf(&b, "\nThe main language is %s. No pack exists for %s.\n", lang, lang)
 	}
-	b.WriteString("\nRun archio health. Edit the files until it prints ok.\n")
+	b.WriteString("\nRun archio health. It checks the headings. You check that every directory has a row and that every rule names something you opened.\n")
 	return b.String()
 }
 

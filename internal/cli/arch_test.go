@@ -125,14 +125,14 @@ func TestImportsStayInsideTheAllowedUseTable(t *testing.T) {
 		problems = append(problems, findImportViolations(rel, importsOf(t, filepath.Join(root, rel)))...)
 	}
 	if len(problems) > 0 {
-		t.Fatalf("allowed-use table:\n\n%s\n\nSee archio.arch.md, Allowed dependencies.", strings.Join(problems, "\n"))
+		t.Fatalf("allowed-use table:\n\n%s\n\nSee archio.arch.md, Zones.", strings.Join(problems, "\n"))
 	}
 }
 
 func TestParseAllowedUseMatchesTheArchitectureTable(t *testing.T) {
 	root := moduleRoot(t)
 	text := string(readFile(t, filepath.Join(root, "archio.arch.md")))
-	got := parseAllowedUse(text, "Allowed dependencies", "")
+	got := parseAllowedUse(text, "Zones", "")
 	if len(got) != len(mayUse) {
 		t.Fatalf("rows %d, want %d", len(got), len(mayUse))
 	}

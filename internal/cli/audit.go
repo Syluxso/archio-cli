@@ -80,18 +80,15 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 			return exitSilent()
 		}
 		invariants := project.Heading(proj, "arch", "Invariants")
-		allowedHeading := project.Heading(proj, "arch", "Allowed dependencies")
+		allowedHeading, table := allowedTable(archText, proj)
 		if enabled(proj, "rules") && archText != "" && (sectionPresent(archText, invariants) || len(parseInvariants(archText, invariants)) > 0) {
 			problems, readN, checkN := checkNumberedRules(dir, archText, invariants, changed, usedGit)
 			compliance = append(compliance, problems...)
 			summary = append(summary, fmt.Sprintf("rules (%d of %d checkable)", checkN, readN))
 		}
-		if enabled(proj, "allowed") && archText != "" {
-			table := parseAllowedUse(archText, allowedHeading, proj.ModuleRoot)
-			if len(table) > 0 {
-				compliance = append(compliance, checkAllowedUse(dir, table, changed)...)
-				summary = append(summary, fmt.Sprintf("allowed (%d rows)", len(table)))
-			}
+		if enabled(proj, "allowed") && len(table) > 0 {
+			compliance = append(compliance, checkAllowedUse(dir, table, changed, allowedHeading)...)
+			summary = append(summary, fmt.Sprintf("allowed (%d rows)", len(table)))
 		}
 		if enabled(proj, "terms") && usedGit {
 			glossary, err := readOptional(filepath.Join(dir, glossaryPath))
@@ -198,7 +195,18 @@ func checkNumberedRules(dir, arch, heading string, changed []string, usedGit boo
 	return problems, readN, checkN
 }
 
-func checkAllowedUse(dir string, table map[string]useRow, changed []string) []string {
+func allowedTable(arch string, proj project.Project) (string, map[string]useRow) {
+	for _, key := range []string{"Zones", "Allowed dependencies"} {
+		heading := project.Heading(proj, "arch", key)
+		table := parseAllowedUse(arch, heading, proj.ModuleRoot)
+		if len(table) > 0 {
+			return heading, table
+		}
+	}
+	return "", nil
+}
+
+func checkAllowedUse(dir string, table map[string]useRow, changed []string, heading string) []string {
 	if len(table) == 0 {
 		return nil
 	}
@@ -238,34 +246,34 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 					continue
 				}
 				if denyMatch(imp, row.Deny) || denyMatch(owner, row.Deny) {
-					problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s must not use %s.", rel, imp, mod, imp))
+					problems = append(problems, fmt.Sprintf("%s. %s imports %s. %s must not use %s.", heading, rel, imp, mod, imp))
 					continue
 				}
 				if owner == mod || importAllowed(owner, row.Allow) || importAllowed(imp, row.Allow) {
 					continue
 				}
-				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
+				problems = append(problems, fmt.Sprintf("%s. %s imports %s. %s may use: %s.", heading, rel, imp, mod, allowList(row)))
 			case "php", "ts":
 				// The deny column also names packages and namespaces outside
 				// the table, such as Illuminate\Support\Facades\DB or @angular/http.
 				if denyMatch(imp, slashed(row.Deny)) {
-					problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s must not use %s.", rel, imp, mod, imp))
+					problems = append(problems, fmt.Sprintf("%s. %s imports %s. %s must not use %s.", heading, rel, imp, mod, imp))
 					continue
 				}
 				owner := moduleForPath(imp, table)
 				if owner == "" || owner == mod || importAllowed(owner, row.Allow) || importAllowed(imp, row.Allow) {
 					continue
 				}
-				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
+				problems = append(problems, fmt.Sprintf("%s. %s imports %s. %s may use: %s.", heading, rel, imp, mod, allowList(row)))
 			default:
 				if denyMatch(imp, row.Deny) {
-					problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. Must not use %s.", rel, imp, imp))
+					problems = append(problems, fmt.Sprintf("%s. %s imports %s. Must not use %s.", heading, rel, imp, imp))
 					continue
 				}
 				if isStdlib(imp) || importAllowed(imp, row.Allow) {
 					continue
 				}
-				problems = append(problems, fmt.Sprintf("Allowed dependencies. %s imports %s. %s may use: %s.", rel, imp, mod, allowList(row)))
+				problems = append(problems, fmt.Sprintf("%s. %s imports %s. %s may use: %s.", heading, rel, imp, mod, allowList(row)))
 			}
 		}
 	}
@@ -477,6 +485,8 @@ func parseAllowedUse(arch, heading, moduleRoot string) map[string]useRow {
 	}
 	var raws []rawRow
 	in := false
+	headerSet := false
+	nameIdx, mayIdx, denyIdx := 0, 1, 2
 	want := project.Norm(heading)
 	for _, raw := range strings.Split(arch, "\n") {
 		line := strings.TrimSpace(raw)
@@ -491,14 +501,22 @@ func parseAllowedUse(arch, heading, moduleRoot string) map[string]useRow {
 			continue
 		}
 		cells := splitRow(line)
-		if len(cells) < 2 || project.Norm(cells[0]) == "module" || strings.Trim(cells[0], "- ") == "" {
+		if len(cells) < 2 || strings.Trim(cells[0], "- ") == "" {
+			continue
+		}
+		if !headerSet && tableHeader(cells) {
+			nameIdx, mayIdx, denyIdx = tableColumns(cells)
+			headerSet = true
+			continue
+		}
+		if nameIdx >= len(cells) || mayIdx >= len(cells) {
 			continue
 		}
 		deny := ""
-		if len(cells) >= 3 {
-			deny = cells[2]
+		if denyIdx >= 0 && denyIdx < len(cells) {
+			deny = cells[denyIdx]
 		}
-		raws = append(raws, rawRow{name: strings.Trim(cells[0], " `"), may: cells[1], deny: deny})
+		raws = append(raws, rawRow{name: strings.Trim(cells[nameIdx], " `"), may: cells[mayIdx], deny: deny})
 	}
 	keys := map[string]string{}
 	for _, row := range raws {
@@ -511,6 +529,37 @@ func parseAllowedUse(arch, heading, moduleRoot string) map[string]useRow {
 		table[key] = useRow{Allow: allow, Deny: cleanDeny(row.deny)}
 	}
 	return table
+}
+
+func tableHeader(cells []string) bool {
+	for _, cell := range cells {
+		switch project.Norm(cell) {
+		case "zone", "path", "module", "may use", "must not use":
+			return true
+		}
+	}
+	return false
+}
+
+func tableColumns(cells []string) (name, may, deny int) {
+	name, may, deny = 0, 1, -1
+	hasPath := false
+	for i, cell := range cells {
+		switch project.Norm(cell) {
+		case "path":
+			name = i
+			hasPath = true
+		case "module":
+			if !hasPath {
+				name = i
+			}
+		case "may use":
+			may = i
+		case "must not use":
+			deny = i
+		}
+	}
+	return name, may, deny
 }
 
 func moduleKey(name, moduleRoot string) string {

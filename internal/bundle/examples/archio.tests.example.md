@@ -1,15 +1,13 @@
 # Architecture test
 
-This is the shape of an architecture test. Implement it in the language of the project.
-The test is the source of truth. When archio.arch.md and the test disagree, the test wins and the file is fixed.
+This is a checklist. It is not a test until the project has one in its own language.
+Until then, archio.arch.md is the source. When a test exists and the two disagree, fix archio.arch.md in the same change.
 
 ## What to check
 
-- Module structure
-- Ownership of data
-- The allowed-use list
-- Entrance points
+- Every directory in the Zones table
 - Every numbered rule in archio.arch.md
+- Entrance points
 
 ## How to keep it in sync
 

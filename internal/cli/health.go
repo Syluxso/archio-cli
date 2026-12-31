@@ -18,9 +18,8 @@ var sections = map[string][]string{
 	"arch": {
 		"Bird's-eye view",
 		"Runtime shape",
-		"Module map",
+		"Zones",
 		"Invariants",
-		"Allowed dependencies",
 		"Where a new thing goes",
 		"Entrance points",
 	},

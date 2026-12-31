@@ -9,19 +9,22 @@ import (
 
 const howtoArch = `archio.arch.md is the file an agent loads on every turn.
 
-It stays short. It states only what a test or a review can check.
-When it and the architecture test disagree, the test is right and this file is fixed in the same change.
+One fact per line. Write as many numbered rules as there are facts. There is no maximum.
+Each rule names a file, a symbol, or a command in the tree.
+List every source directory in Zones before writing a sentence. One row per directory. Fill May use from the import lines.
+Bird's-eye view and Entrance points name the same entrances.
+Do not copy an example sentence into the file.
+archio health checks the headings. You check that every directory has a row.
 
 Required sections:
 - Bird's-eye view
 - Runtime shape
-- Module map
+- Zones
 - Invariants
-- Allowed dependencies
 - Where a new thing goes
 - Entrance points
 
-Terms live in archio.glossary.md.
+Terms live in archio.glossary.md. A glossary line is the word in the code, then the class or table name.
 How a pull request is judged lives in archio.audit.md.
 History lives in ADRs, not in this file.
 `

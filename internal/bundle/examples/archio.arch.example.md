@@ -1,34 +1,40 @@
 # archio.arch.md
 
-This file is the stable, enforceable map of the system.
-It is kept short. Detailed history lives in ADRs. Terms live in archio.glossary.md. How to judge a change lives in archio.audit.md.
-
-When this file and the architecture test disagree, the test is right and this file is fixed.
+This file is the map an agent loads on every turn.
+One fact per line. History lives in ADRs. Terms live in archio.glossary.md. How to judge a change lives in archio.audit.md.
 
 ## Bird's-eye view
 
-Say what the system is, in a few lines. Name the process, the store, and where work enters.
+Name the process, the store, and every way work enters. Use the same entrances as Entrance points.
 
 ## Runtime shape
 
-Show the path work takes, from an entrance to a service method.
+Show the path work takes through directories that exist. Quote the call as it is in the code.
 
-## Module map
+## Zones
 
-Name each module and the one job it owns.
+One row per directory that contains source, at the depth where imports change. A directory with no row means this file is unfinished.
+
+| Zone | Path | May use | Must not use |
+| --- | --- | --- | --- |
+| name | path/prefix | other paths, or nothing | paths and libraries |
+
+Fill May use and Must not use from the import lines. If the code already crosses a boundary, put that path in May use and add a numbered rule that names the files.
 
 ## Invariants
 
-Number only the rules a test or a review can check.
+Write every fact a later change could break. There is no maximum. One fact per number. Each rule names a file, a symbol, or a command that exists in this tree.
 
-## Allowed dependencies
+An import edge belongs in the zone row. Do not repeat it here.
 
-A table of which module may use which.
+1. Name the file or the symbol, then the fact.
 
 ## Where a new thing goes
 
-A table: what you are adding, where it goes, and what else must change.
+| You are adding | Where it goes | Also change |
+| --- | --- | --- |
+| a new part | the path | the zone row, and the rule if one applies |
 
 ## Entrance points
 
-The only places work may start.
+The same list as Bird's-eye view. One line each. Name the file that starts that work.
