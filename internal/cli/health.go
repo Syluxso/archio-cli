@@ -74,6 +74,12 @@ or key:Section:
 				continue
 			}
 			full := filepath.Join(dir, filepath.FromSlash(file.Path))
+			// A FIFO or a device would block the read.
+			if info, err := os.Stat(full); err == nil && !info.Mode().IsRegular() {
+				lines = append(lines, fmt.Sprintf("not a regular file %s: %s", file.Key, file.Path))
+				failed = true
+				continue
+			}
 			body, err := os.ReadFile(full)
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -126,7 +132,11 @@ or key:Section:
 				}
 				if len(spare) > 0 {
 					lines = append(lines, fmt.Sprintf("add to project.yaml headings: - \"%s:%s=<one of these>\"", file.Key, firstMissing(want, p, file.Key, found)))
-					lines = append(lines, "headings in "+file.Path+": "+strings.Join(spare, ", "))
+					// One heading per line: a heading may hold a comma.
+					lines = append(lines, "headings in "+file.Path+":")
+					for _, heading := range spare {
+						lines = append(lines, "  "+heading)
+					}
 				}
 			}
 		}
@@ -167,11 +177,6 @@ func sectionsFor(dir, key string) ([]string, error) {
 	default:
 		return sections[key], nil
 	}
-}
-
-func headings(text string) map[string]struct{} {
-	found, _ := headingList(text)
-	return found
 }
 
 func headingList(text string) (map[string]struct{}, []string) {

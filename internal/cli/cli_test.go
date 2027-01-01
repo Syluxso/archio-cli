@@ -284,9 +284,9 @@ func TestUsageErrors(t *testing.T) {
 	if err == nil || !strings.Contains(errText, "topics: arch, audit, pr") {
 		t.Fatalf("howto: err=%v stderr=%s", err, errText)
 	}
-	_, errText, err = run(t, dir, "nope")
-	if err == nil {
-		t.Fatal("unknown command exited 0")
+	_, _, err = run(t, dir, "nope")
+	if err == nil || !strings.Contains(err.Error(), `unknown command "nope"`) {
+		t.Fatalf("unknown command: err=%v", err)
 	}
 	var code silent
 	if errors.As(err, &code) {

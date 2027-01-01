@@ -26,10 +26,8 @@ var auditCmd = &cobra.Command{
 	Long: `Read the protocol files and the current change, then print three lists.
 
 Compliance names a numbered rule the change makes false, or an allowed-use
-row it breaks. Slop names a checklist line from archio.audit.md when the
-change adds a file the protocol does not ask for. Questions names a new
-heading that archio.glossary.md does not define, when the audit file asks
-that question.
+row it breaks. Slop names a new file the protocol does not ask for.
+Questions names a new heading that the glossary does not define.
 
 The command reads the diff when this directory is a git repository. Otherwise
 it reads the tree. --base <ref> also reads git diff <ref>...HEAD, for a
@@ -92,6 +90,11 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 				compliance = append(compliance, checkAllowedUse(dir, table, changed)...)
 				summary = append(summary, fmt.Sprintf("allowed (%d rows)", len(table)))
 			}
+		}
+		// Outside git only the rules and allowed checks run, and both read the
+		// tree. When one ran, a folder the walk could not read is a finding.
+		if !usedGit && len(summary) > 0 {
+			compliance = append(compliance, treeUnreadable...)
 		}
 		if enabled(proj, "terms") && usedGit {
 			glossary, err := readOptional(filepath.Join(dir, glossaryPath))
@@ -162,7 +165,7 @@ func checkNumberedRules(dir, arch, heading string, changed []string, usedGit boo
 		matched := false
 		if path, ok := mainPackageRule(rule.Text); ok {
 			matched = true
-			for _, rel := range goFilesIn(dir, changed, usedGit) {
+			for _, rel := range goFilesIn(changed, usedGit) {
 				name, err := goPackageName(filepath.Join(dir, filepath.FromSlash(rel)))
 				if err != nil || name != "main" {
 					continue
@@ -227,6 +230,11 @@ func checkAllowedUse(dir string, table map[string]useRow, changed []string) []st
 			imports, err = resolver.tsImports(full, rel)
 		}
 		if err != nil {
+			// A deleted file is gone from the tree. Any other error hides
+			// the file's imports, so it is a finding.
+			if !os.IsNotExist(err) {
+				problems = append(problems, fmt.Sprintf("cannot read imports of %s: %s", rel, readReason(err, full)))
+			}
 			continue
 		}
 		row := table[mod]
@@ -507,7 +515,7 @@ func parseAllowedUse(arch, heading, moduleRoot string) map[string]useRow {
 	table := map[string]useRow{}
 	for _, row := range raws {
 		key := moduleKey(row.name, moduleRoot)
-		_, allow := cleanMayUse(row.may, keys, moduleRoot)
+		_, allow := cleanMayUse(row.may, keys)
 		table[key] = useRow{Allow: allow, Deny: cleanDeny(row.deny)}
 	}
 	return table
@@ -521,7 +529,19 @@ func moduleKey(name, moduleRoot string) string {
 	return filepath.ToSlash(name)
 }
 
-func stripNotes(cell string) string {
+// A sentence after the list in a cell is not part of the list. In "May use"
+// a cut that comes too early drops an entry, which shows as a finding, so
+// ". " and any word ends the list. In "Must not use" a cut that comes too
+// late refuses a word, which shows as a finding, so only ". " and a capital
+// letter ends the list.
+var (
+	mayUseEndRE = regexp.MustCompile(`\.\s+\S`)
+	denyEndRE   = regexp.MustCompile(`\.\s+\p{Lu}`)
+)
+
+// stripNotes removes parenthetical notes, then the sentence after the list.
+// "core. It must never use mail" keeps only "core".
+func stripNotes(cell string, end *regexp.Regexp) string {
 	var b strings.Builder
 	depth := 0
 	for _, r := range cell {
@@ -538,7 +558,23 @@ func stripNotes(cell string) string {
 			}
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(cutSentence(b.String(), end))
+}
+
+// cutSentence cuts text at the first match of end. "e.g." and "i.e." start
+// an example inside the list, so a match right after them does not cut.
+func cutSentence(text string, end *regexp.Regexp) string {
+	for _, loc := range end.FindAllStringIndex(text, -1) {
+		words := strings.Fields(text[:loc[0]])
+		if n := len(words); n > 0 {
+			switch strings.ToLower(strings.Trim(words[n-1], ",;:`")) {
+			case "e.g", "i.e":
+				continue
+			}
+		}
+		return text[:loc[0]]
+	}
+	return text
 }
 
 func cellWords(cell string) []string {
@@ -554,8 +590,8 @@ func cellWords(cell string) []string {
 	return words
 }
 
-func cleanMayUse(cell string, keys map[string]string, moduleRoot string) (bool, []string) {
-	cleaned := stripNotes(cell)
+func cleanMayUse(cell string, keys map[string]string) (bool, []string) {
+	cleaned := stripNotes(cell, mayUseEndRE)
 	if strings.HasPrefix(strings.ToLower(cleaned), "nothing") {
 		return true, nil
 	}
@@ -583,7 +619,7 @@ func cleanMayUse(cell string, keys map[string]string, moduleRoot string) (bool, 
 }
 
 func cleanDeny(cell string) []string {
-	cleaned := stripNotes(cell)
+	cleaned := stripNotes(cell, denyEndRE)
 	var deny []string
 	for _, word := range cellWords(cleaned) {
 		deny = append(deny, strings.Trim(word, " `"))
@@ -639,20 +675,13 @@ func denyMatch(imp string, deny []string) bool {
 	return false
 }
 
-func auditMentions(text, section, word string) bool {
-	in := false
-	want := project.Norm(section)
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
-			in = project.Norm(strings.TrimPrefix(line, "## ")) == want
-			continue
-		}
-		if in && strings.Contains(project.Norm(line), project.Norm(word)) {
-			return true
-		}
+// readReason is the reason a file or folder could not be read or parsed,
+// without the full path that the error repeats.
+func readReason(err error, full string) string {
+	if pathErr, ok := err.(*os.PathError); ok {
+		return pathErr.Err.Error()
 	}
-	return false
+	return strings.TrimPrefix(err.Error(), full+":")
 }
 
 func changeFiles(dir, base string) ([]string, bool, error) {
@@ -794,11 +823,19 @@ func patternRegexp(doc prDoc) *regexp.Regexp {
 	return regexp.MustCompile(b.String())
 }
 
+// treeUnreadable names each folder that the last treeFiles call could not
+// read. Its files are not in the list, so audit reports the folder.
+var treeUnreadable []string
+
 func treeFiles(dir string) []string {
 	var files []string
+	treeUnreadable = nil
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		// WalkDir starts at dir, so Rel cannot fail below.
+		rel, _ := filepath.Rel(dir, path)
 		if err != nil {
-			return nil
+			treeUnreadable = append(treeUnreadable, fmt.Sprintf("cannot read %s: %s", filepath.ToSlash(rel), readReason(err, path)))
+			return filepath.SkipDir
 		}
 		if entry.IsDir() {
 			switch entry.Name() {
@@ -809,17 +846,13 @@ func treeFiles(dir string) []string {
 			}
 			return nil
 		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return nil
-		}
 		files = append(files, filepath.ToSlash(rel))
 		return nil
 	})
 	return files
 }
 
-func goFilesIn(dir string, changed []string, usedGit bool) []string {
+func goFilesIn(changed []string, usedGit bool) []string {
 	if !usedGit {
 		var files []string
 		for _, rel := range changed {
@@ -1018,17 +1051,6 @@ func relativePy(rel, mod string) string {
 	return strings.Join(parts, "/")
 }
 
-func headingSet(text string) map[string]struct{} {
-	found := map[string]struct{}{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "## ") {
-			found[project.Norm(strings.TrimSpace(strings.TrimPrefix(line, "## ")))] = struct{}{}
-		}
-	}
-	return found
-}
-
 func goPackageName(path string) (string, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
 	if err != nil {
@@ -1088,6 +1110,10 @@ func isStdlib(path string) bool {
 }
 
 func readOptional(path string) (string, error) {
+	// A FIFO or a device would block the read, so only a regular file is read.
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return "", fmt.Errorf("not a regular file: %s", path)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {

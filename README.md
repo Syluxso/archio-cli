@@ -224,7 +224,8 @@ A missing section also lists `##` headings in that file that no required section
 
 ```text
 add to project.yaml headings: - "arch:Runtime shape=<one of these>"
-headings in archio.arch.md: Shipping window
+headings in archio.arch.md:
+  Shipping window
 ```
 
 A heading alias keeps the required name and points at the heading the repository already uses. Health and audit both read it. With no `headings:` list, the lines stay `section arch: Invariants ok`.
