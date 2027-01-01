@@ -91,6 +91,7 @@ func writeNames(key string, values []string) []string {
 
 // Read parses the yaml subset Write emits. A line it does not know is ignored.
 func Read(text string) Project {
+	text = strings.TrimPrefix(text, "\uFEFF") // a byte order mark from a Windows editor
 	p := Project{Version: 1, Examples: ".archio/examples"}
 	section := ""
 	for _, raw := range strings.Split(text, "\n") {

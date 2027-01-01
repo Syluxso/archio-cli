@@ -942,29 +942,14 @@ func pyImports(path, rel string) ([]string, error) {
 	}
 	var imports []string
 	quote := ""
-	for _, raw := range strings.Split(string(body), "\n") {
-		line := raw
-		if quote != "" {
-			if strings.Contains(line, quote) {
-				quote = ""
-			}
+	for _, raw := range strings.Split(stripBOM(body), "\n") {
+		inString := quote != ""
+		code, open := pyCode(raw, quote)
+		quote = open
+		if inString {
 			continue
 		}
-		trim := strings.TrimSpace(line)
-		if trim == "" || strings.HasPrefix(trim, "#") {
-			continue
-		}
-		if strings.HasPrefix(trim, `"""`) || strings.HasPrefix(trim, "'''") {
-			mark := trim[:3]
-			rest := trim[3:]
-			if !strings.Contains(rest, mark) {
-				quote = mark
-			}
-			continue
-		}
-		if i := strings.Index(trim, "#"); i >= 0 {
-			trim = strings.TrimSpace(trim[:i])
-		}
+		trim := strings.TrimSpace(code)
 		switch {
 		case strings.HasPrefix(trim, "import "):
 			for _, part := range strings.Split(strings.TrimPrefix(trim, "import "), ",") {
@@ -990,6 +975,42 @@ func pyImports(path, rel string) ([]string, error) {
 		}
 	}
 	return imports, nil
+}
+
+// pyCode reads one line of Python. quote is the triple quote an earlier line
+// left open, or "". It returns the line without its # comment, and the triple
+// quote that is still open at the end of the line, or "". In a string, a
+// backslash skips the next character. A one-quote string ends with its line.
+func pyCode(line, quote string) (string, string) {
+	for i := 0; i < len(line); i++ {
+		switch {
+		case quote != "" && line[i] == '\\':
+			i++
+		case quote != "":
+			if strings.HasPrefix(line[i:], quote) {
+				i += len(quote) - 1
+				quote = ""
+			}
+		case line[i] == '#':
+			return line[:i], ""
+		case line[i] == '"' || line[i] == '\'':
+			quote = line[i : i+1]
+			if triple := strings.Repeat(quote, 3); strings.HasPrefix(line[i:], triple) {
+				quote = triple
+			}
+			i += len(quote) - 1
+		}
+	}
+	if len(quote) == 1 {
+		quote = ""
+	}
+	return line, quote
+}
+
+// stripBOM returns a file body as text without a leading UTF-8 byte order
+// mark. Some Windows editors write one, and it hides a first-line import.
+func stripBOM(body []byte) string {
+	return strings.TrimPrefix(string(body), "\uFEFF")
 }
 
 func dottedPath(name string) string {
@@ -1095,5 +1116,5 @@ func readOptional(path string) (string, error) {
 		}
 		return "", err
 	}
-	return string(data), nil
+	return stripBOM(data), nil
 }

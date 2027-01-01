@@ -270,7 +270,7 @@ func (r *importResolver) tsImports(full, rel string) ([]string, error) {
 		return nil, err
 	}
 	r.load()
-	text := jsComments.ReplaceAllStringFunc(string(body), func(m string) string {
+	text := jsComments.ReplaceAllStringFunc(stripBOM(body), func(m string) string {
 		if strings.HasPrefix(m, "/") {
 			return ""
 		}
