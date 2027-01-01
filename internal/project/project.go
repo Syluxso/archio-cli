@@ -98,9 +98,21 @@ func Read(text string) Project {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		// A line with no leading space is a top-level key, so it ends the
+		// open section. A "- " item may still sit there under its list key.
+		listItem := line == "-" || strings.HasPrefix(line, "- ")
+		if raw[0] != ' ' && raw[0] != '\t' && (section == "files" || !listItem) {
+			section = ""
+		}
 		switch line {
 		case "files:", "exceptions:", "headings:", "checks:", "terms_from:":
 			section = strings.TrimSuffix(line, ":")
+			continue
+		}
+		if key, items, ok := inlineList(line); ok {
+			for _, item := range items {
+				addItem(&p, key, item)
+			}
 			continue
 		}
 		switch section {
@@ -114,35 +126,8 @@ func Read(text string) Project {
 			if key != "" && value != "" {
 				p.Files = append(p.Files, File{Key: key, Path: value})
 			}
-		case "exceptions":
-			if line == "[]" {
-				continue
-			}
-			item := strings.TrimSpace(strings.TrimLeft(line, "-"))
-			if item != "" {
-				p.Exceptions = append(p.Exceptions, unquote(item))
-			}
-		case "headings":
-			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
-			key, rest, ok := strings.Cut(item, ":")
-			want, have, ok2 := strings.Cut(rest, "=")
-			if !ok || !ok2 {
-				continue
-			}
-			key, want, have = strings.TrimSpace(key), strings.TrimSpace(want), strings.TrimSpace(have)
-			if key != "" && want != "" && have != "" {
-				p.Headings = append(p.Headings, Alias{Key: key, Want: want, Have: have})
-			}
-		case "checks":
-			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
-			if item != "" && item != "[]" {
-				p.Checks = append(p.Checks, item)
-			}
-		case "terms_from":
-			item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
-			if item != "" && item != "[]" {
-				p.TermsFrom = append(p.TermsFrom, item)
-			}
+		case "exceptions", "headings", "checks", "terms_from":
+			addItem(&p, section, line)
 		default:
 			key, value, ok := strings.Cut(line, ":")
 			if !ok {
@@ -164,6 +149,77 @@ func Read(text string) Project {
 		}
 	}
 	return p
+}
+
+// addItem reads one item of a list section: a "- item" line, or one item of
+// an inline list.
+func addItem(p *Project, section, line string) {
+	switch section {
+	case "exceptions":
+		if line == "[]" {
+			return
+		}
+		item := strings.TrimSpace(strings.TrimLeft(line, "-"))
+		if item != "" {
+			p.Exceptions = append(p.Exceptions, unquote(item))
+		}
+	case "headings":
+		item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+		key, rest, ok := strings.Cut(item, ":")
+		want, have, ok2 := strings.Cut(rest, "=")
+		if !ok || !ok2 {
+			return
+		}
+		key, want, have = strings.TrimSpace(key), strings.TrimSpace(want), strings.TrimSpace(have)
+		if key != "" && want != "" && have != "" {
+			p.Headings = append(p.Headings, Alias{Key: key, Want: want, Have: have})
+		}
+	case "checks":
+		item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+		if item != "" && item != "[]" {
+			p.Checks = append(p.Checks, item)
+		}
+	case "terms_from":
+		item := unquote(strings.TrimSpace(strings.TrimLeft(line, "-")))
+		if item != "" && item != "[]" {
+			p.TermsFrom = append(p.TermsFrom, item)
+		}
+	}
+}
+
+// inlineList reads a list key with its items on one line, such as
+// `exceptions: []` or `checks: [rules, allowed]`. A comma inside double
+// quotes stays in its item.
+func inlineList(line string) (string, []string, bool) {
+	key, value, _ := strings.Cut(line, ":")
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	switch key {
+	case "exceptions", "headings", "checks", "terms_from":
+	default:
+		return "", nil, false
+	}
+	if !strings.HasPrefix(value, "[") || !strings.HasSuffix(value, "]") {
+		return "", nil, false
+	}
+	var items []string
+	body := value[1 : len(value)-1]
+	start, quoted, escaped := 0, false, false
+	for i := 0; i <= len(body); i++ {
+		switch {
+		case i == len(body) || (body[i] == ',' && !quoted):
+			if item := strings.TrimSpace(body[start:i]); item != "" {
+				items = append(items, item)
+			}
+			start = i + 1
+		case escaped:
+			escaped = false
+		case body[i] == '\\' && quoted:
+			escaped = true
+		case body[i] == '"':
+			quoted = !quoted
+		}
+	}
+	return key, items, true
 }
 
 // Except reports whether id is listed. Comparison ignores case, backticks,

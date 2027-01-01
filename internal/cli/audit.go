@@ -55,6 +55,10 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 			return err
 		}
 		proj := project.Read(string(data))
+		if len(proj.Files) == 0 {
+			fmt.Fprintln(out, "no files listed in .archio/project.yaml")
+			return exitSilent()
+		}
 		archPath := filePath(proj, "arch", "archio.arch.md")
 		auditPath := filePath(proj, "audit", "archio.audit.md")
 		glossaryPath := filePath(proj, "glossary", "archio.glossary.md")

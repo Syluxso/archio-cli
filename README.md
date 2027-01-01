@@ -139,6 +139,8 @@ exceptions:
   []
 ```
 
+Top-level keys may come in any order. A list may also be written on one line, as `exceptions: []` or `checks: [rules, allowed]`. When the file lists no files, `health` and `audit` print `no files listed in .archio/project.yaml` and exit 1.
+
 The examples directory then holds:
 
 ```text
@@ -153,7 +155,7 @@ A second `init` does not print `wrote archio.pr.md` when that file is already pr
 
 ## health
 
-`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, `pr`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, or no project file.
+`archio health` reads `.archio/project.yaml`. It checks each listed file. For `arch`, `audit`, `pr`, and a markdown `tests` file, it also checks the required headings. Exit 0 means no findings. Exit 1 means a finding, no project file, or a project file that lists no files.
 
 Before `init`:
 

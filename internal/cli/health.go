@@ -40,7 +40,9 @@ For arch, audit, pr, and a markdown tests file, health also checks the
 required headings. Each check is one line: "file … ok", "section … ok",
 or "skipped" when an exception silences it. A missing file or heading
 is a "missing" line. When nothing is missing, the last line is "ok"
-and the command exits 0. Otherwise it exits 1.
+and the command exits 0. Otherwise it exits 1. A project.yaml that
+lists no files gives one line, "no files listed in .archio/project.yaml",
+and exit 1.
 
 An exception in the yaml silences one finding. The value is a file key,
 or key:Section:
@@ -66,6 +68,10 @@ or key:Section:
 			return err
 		}
 		p := project.Read(string(data))
+		if len(p.Files) == 0 {
+			fmt.Fprintln(out, "no files listed in .archio/project.yaml")
+			return exitSilent()
+		}
 		var lines []string
 		failed := false
 		for _, file := range p.Files {
