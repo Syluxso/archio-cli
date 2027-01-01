@@ -18,8 +18,8 @@ var composeCmd = &cobra.Command{
 	Short: "Ask for pr or ticket rules and render the protocol files",
 	Long: `Ask questions and write .archio/pr.yaml or .archio/ticket.yaml.
 
-The yaml is the source of truth. compose render writes archio.pr.md or
-archio.ticket.md from it. Types, sections, and movement rules are whatever
+The yaml is the source of truth. compose render writes the mapped pr or
+ticket file from it. Types, sections, and movement rules are whatever
 the user supplies. There is no fixed list.
 
 Flags skip the questions. With no flags, compose reads the answers from stdin.`,
@@ -74,13 +74,16 @@ Flags: --movement and --constraint. Repeat each for more than one value.`,
 
 var composeRenderCmd = &cobra.Command{
 	Use:   "render [pr|ticket]",
-	Short: "Write archio.pr.md and archio.ticket.md from the yaml",
+	Short: "Write the mapped pr and ticket files from the yaml",
 	Long: `Write the protocol markdown from the yaml under .archio/.
 
 With no argument, render writes every file whose yaml exists. pr writes
-archio.pr.md from .archio/pr.yaml. ticket writes archio.ticket.md from
-.archio/ticket.yaml. Render also adds the path to .archio/project.yaml
-when that file exists.`,
+the mapped pr file from .archio/pr.yaml. ticket writes the mapped ticket
+file from .archio/ticket.yaml. The default paths are archio.pr.md and
+archio.ticket.md. When .archio/project.yaml exists and does not map the
+file, render adds the default path under files: and keeps every other
+line. Render does not write through a symlink or outside the current
+directory.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		which := ""
@@ -271,7 +274,10 @@ func writeCompose(cmd *cobra.Command, rel, body string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, filepath.FromSlash(rel))
+	path, err := writePath(dir, rel)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -295,15 +301,7 @@ func renderPR(cmd *cobra.Command, dir string, required bool) (int, error) {
 		return 0, err
 	}
 	doc := readPR(string(data))
-	body := renderPRMarkdown(doc)
-	if err := os.WriteFile(filepath.Join(dir, "archio.pr.md"), []byte(body), 0o644); err != nil {
-		return 0, err
-	}
-	if err := ensureProjectFile(dir, "pr", "archio.pr.md"); err != nil {
-		return 0, err
-	}
-	fmt.Fprintln(cmd.OutOrStdout(), "wrote archio.pr.md")
-	return 1, nil
+	return writeRendered(cmd, dir, "pr", pullRequestFile, renderPRMarkdown(doc))
 }
 
 func renderTicket(cmd *cobra.Command, dir string, required bool) (int, error) {
@@ -319,13 +317,28 @@ func renderTicket(cmd *cobra.Command, dir string, required bool) (int, error) {
 		return 0, err
 	}
 	doc := readTicket(string(data))
-	if err := os.WriteFile(filepath.Join(dir, "archio.ticket.md"), []byte(renderTicketMarkdown(doc)), 0o644); err != nil {
+	return writeRendered(cmd, dir, "ticket", "archio.ticket.md", renderTicketMarkdown(doc))
+}
+
+// writeRendered writes body to the path .archio/project.yaml maps for key,
+// or to fallback. When the key is missing there, it first adds that path
+// to the yaml, so a refused yaml write leaves the file unwritten.
+func writeRendered(cmd *cobra.Command, dir, key, fallback, body string) (int, error) {
+	rel := mappedPath(dir, key, fallback)
+	path, err := writePath(dir, rel)
+	if err != nil {
 		return 0, err
 	}
-	if err := ensureProjectFile(dir, "ticket", "archio.ticket.md"); err != nil {
+	if err := ensureProjectFile(dir, key, rel); err != nil {
 		return 0, err
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), "wrote archio.ticket.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", rel)
 	return 1, nil
 }
 
@@ -338,14 +351,53 @@ func ensureProjectFile(dir, key, path string) error {
 		}
 		return err
 	}
-	p := project.Read(string(data))
-	for _, file := range p.Files {
+	text := string(data)
+	for _, file := range project.Read(text).Files {
 		if file.Key == key {
 			return nil
 		}
 	}
-	p.Files = append(p.Files, project.File{Key: key, Path: path})
-	return os.WriteFile(yamlPath, []byte(project.Write(p)), 0o644)
+	if err := checkWrite(dir, yamlPath); err != nil {
+		return err
+	}
+	return os.WriteFile(yamlPath, []byte(addFileLine(text, key, path)), 0o644)
+}
+
+// addFileLine adds "key: path" as the last entry of the files: block, with
+// the indent and line end of that block. Every other line stays as it is.
+// A text with no files: line gets one at its end.
+func addFileLine(text, key, path string) string {
+	lines := strings.SplitAfter(text, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "files:" {
+			continue
+		}
+		eol := "\n"
+		if strings.HasSuffix(line, "\r\n") {
+			eol = "\r\n"
+		}
+		indent, at := "  ", i+1
+		for j := i + 1; j < len(lines); j++ {
+			body := strings.TrimSpace(lines[j])
+			if body == "" || strings.HasPrefix(body, "#") {
+				continue
+			}
+			if lines[j][0] != ' ' && lines[j][0] != '\t' {
+				break
+			}
+			indent = lines[j][:len(lines[j])-len(strings.TrimLeft(lines[j], " \t"))]
+			at = j + 1
+		}
+		if !strings.HasSuffix(lines[at-1], "\n") {
+			lines[at-1] += eol
+		}
+		entry := indent + key + ": " + path + eol
+		return strings.Join(lines[:at], "") + entry + strings.Join(lines[at:], "")
+	}
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return text + "files:\n  " + key + ": " + path + "\n"
 }
 
 func prSectionNames(doc prDoc) []string {

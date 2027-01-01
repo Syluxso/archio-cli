@@ -8,8 +8,9 @@ import (
 )
 
 // copyTree writes root from the bundle into dest. A file that already
-// exists is left in place. Returned paths are relative to dest.
-func copyTree(fsys fs.FS, root, dest string) ([]string, error) {
+// exists is left in place. It does not write through a symlink below dir,
+// the directory the command runs in. Returned paths are relative to dest.
+func copyTree(fsys fs.FS, root, dir, dest string) ([]string, error) {
 	var written []string
 	err := fs.WalkDir(fsys, root, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -22,11 +23,17 @@ func copyTree(fsys fs.FS, root, dest string) ([]string, error) {
 			target = filepath.Join(dest, filepath.FromSlash(rel))
 		}
 		if entry.IsDir() {
+			if err := checkWrite(dir, target); err != nil {
+				return err
+			}
 			return os.MkdirAll(target, 0o755)
 		}
 		if _, err := os.Stat(target); err == nil {
 			return nil
 		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if err := checkWrite(dir, target); err != nil {
 			return err
 		}
 		data, err := fs.ReadFile(fsys, name)

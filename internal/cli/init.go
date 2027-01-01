@@ -23,7 +23,8 @@ prints found <key>: <path>. It copies the protocol examples into
 .archio/examples. It writes the mapped pr file when that file is absent,
 and it does not replace it. The default path is archio.pr.md. It does not
 write the other protocol files. A second run keeps the existing yaml and
-copies the examples again.`,
+the files in .archio/examples, and copies only the missing examples.
+init does not write through a symlink or outside the current directory.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir, err := os.Getwd()
@@ -31,20 +32,23 @@ copies the examples again.`,
 			return err
 		}
 		archio := filepath.Join(dir, ".archio")
+		examples := filepath.Join(archio, "examples")
+		if err := checkWrite(dir, examples); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(archio, 0o755); err != nil {
 			return err
 		}
-		examples := filepath.Join(archio, "examples")
-		if err := os.RemoveAll(examples); err != nil {
-			return err
-		}
-		if _, err := copyTree(bundle.FS, "examples", examples); err != nil {
+		if _, err := copyTree(bundle.FS, "examples", dir, examples); err != nil {
 			return err
 		}
 		yamlPath := filepath.Join(archio, "project.yaml")
 		if _, err := os.Stat(yamlPath); err == nil {
 			fmt.Fprintln(cmd.OutOrStdout(), ".archio/project.yaml already exists")
 		} else if os.IsNotExist(err) {
+			if err := checkWrite(dir, yamlPath); err != nil {
+				return err
+			}
 			mapped := detect(dir, project.Default(), cmd)
 			if err := os.WriteFile(yamlPath, []byte(project.Write(mapped)), 0o644); err != nil {
 				return err

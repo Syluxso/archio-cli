@@ -107,7 +107,7 @@ Run archio health. Edit the files until it prints ok.
 
 ## init
 
-`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. On that first write it looks for `ARCHITECTURE.md`, `docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/GLOSSARY.md`, `AUDIT.md`, and `audit.md`. A hit replaces that path and prints `found arch: ARCHITECTURE.md`. An existing `project.yaml` is not rewritten. An empty directory keeps the default names. It copies the protocol examples into `.archio/examples`. It writes the mapped pr file when that file is absent, and it does not replace it. The default path is `archio.pr.md`. It does not write the other protocol files.
+`archio init` creates `.archio/` in the current directory. It writes `.archio/project.yaml` when that file is absent. On that first write it looks for `ARCHITECTURE.md`, `docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/GLOSSARY.md`, `AUDIT.md`, and `audit.md`. A hit replaces that path and prints `found arch: ARCHITECTURE.md`. An existing `project.yaml` is not rewritten. An empty directory keeps the default names. It copies the protocol examples into `.archio/examples`. It writes the mapped pr file when that file is absent, and it does not replace it. The default path is `archio.pr.md`. It does not write the other protocol files. No command writes through a symlink or outside the current directory. Such a write prints one error line and exits 1.
 
 ```text
 $ archio init
@@ -116,7 +116,7 @@ wrote .archio/examples
 wrote archio.pr.md
 ```
 
-A second run keeps the existing yaml and copies the examples again:
+A second run keeps the existing yaml and every file in `.archio/examples`. It copies only the missing examples:
 
 ```text
 $ archio init
@@ -396,7 +396,7 @@ $ archio compose pr --type ship
 from, into, and pattern are required
 ```
 
-`archio compose render` writes `archio.pr.md` and `archio.ticket.md` from the yaml files that exist. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists, render adds the matching path. `archio health` then checks the sections named in the yaml.
+`archio compose render` writes the mapped pr and ticket files from the yaml files that exist. The default paths are `archio.pr.md` and `archio.ticket.md`. `archio compose render pr` or `archio compose render ticket` writes one of them. When `.archio/project.yaml` exists and does not map the file, render adds the default path under `files:` and keeps every other line. `archio health` then checks the sections named in the yaml.
 
 When neither yaml file exists:
 
