@@ -68,10 +68,11 @@ Exit 0 prints ok. Exit 1 means a list is not empty, or nothing was checked.`,
 		}
 		var compliance, slop, questions []string
 		var summary []string
-		if archText == "" {
+		if archText == "" && fileNeeded(proj, "arch") {
 			compliance = append(compliance, "missing file arch: "+archPath)
 		}
-		if auditText == "" {
+		compliance = append(compliance, missingSections(proj, archText)...)
+		if auditText == "" && fileNeeded(proj, "audit") {
 			compliance = append(compliance, "missing file audit: "+auditPath)
 		}
 		changed, usedGit, err := changeFiles(dir, auditBase)
@@ -413,8 +414,8 @@ func parseInvariants(arch, heading string) []numberedRule {
 	want := project.Norm(heading)
 	for _, raw := range strings.Split(arch, "\n") {
 		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
-			in = project.Norm(strings.TrimPrefix(line, "## ")) == want
+		if text, ok := sectionHeading(line); ok {
+			in = project.Norm(text) == want
 			continue
 		}
 		if !in {
@@ -437,8 +438,63 @@ func parseInvariants(arch, heading string) []numberedRule {
 func sectionPresent(text, heading string) bool {
 	want := project.Norm(heading)
 	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") && project.Norm(strings.TrimPrefix(line, "## ")) == want {
+		if got, ok := sectionHeading(raw); ok && project.Norm(got) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// fileNeeded reports whether a missing protocol file is a finding. As in
+// health, the key must be in files: and no exception may name it. A check
+// that needs the file must also be on: rules, allowed, or files need the
+// arch file, and files needs the audit file.
+func fileNeeded(p project.Project, key string) bool {
+	if project.Except(p, key) || filePath(p, key, "") == "" {
+		return false
+	}
+	switch key {
+	case "arch":
+		return enabled(p, "rules") || enabled(p, "allowed") || enabled(p, "files")
+	case "audit":
+		return enabled(p, "files")
+	}
+	return false
+}
+
+// missingSections names each arch section a check needs and the arch file
+// lacks, with the words health uses. As in health, files: must list the
+// arch key. It speaks for a check that checks: lists, or for a section
+// that headings: maps, and only for a section health requires. Otherwise
+// the check is skipped with no line, because a check runs only when its
+// input exists.
+func missingSections(p project.Project, arch string) []string {
+	if arch == "" || project.Except(p, "arch") || filePath(p, "arch", "") == "" {
+		return nil
+	}
+	var lines []string
+	for _, need := range []struct{ check, section string }{
+		{"rules", "Invariants"},
+		{"allowed", "Allowed dependencies"},
+	} {
+		if !enabled(p, need.check) || !healthRequires("arch", need.section) || project.Except(p, "arch:"+need.section) {
+			continue
+		}
+		have := project.Heading(p, "arch", need.section)
+		listed := len(p.Checks) > 0
+		mapped := project.Norm(have) != project.Norm(need.section)
+		if (!listed && !mapped) || sectionPresent(arch, have) {
+			continue
+		}
+		lines = append(lines, "missing section "+sectionLabel("arch", need.section, have))
+	}
+	return lines
+}
+
+// healthRequires reports whether health requires section in the key file.
+func healthRequires(key, section string) bool {
+	for _, want := range sections[key] {
+		if want == section {
 			return true
 		}
 	}
@@ -480,11 +536,11 @@ func parseAllowedUse(arch, heading, moduleRoot string) map[string]useRow {
 	want := project.Norm(heading)
 	for _, raw := range strings.Split(arch, "\n") {
 		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
+		if text, ok := sectionHeading(line); ok {
 			if in {
 				break
 			}
-			in = project.Norm(strings.TrimPrefix(line, "## ")) == want
+			in = project.Norm(text) == want
 			continue
 		}
 		if !in || !strings.HasPrefix(line, "|") {
