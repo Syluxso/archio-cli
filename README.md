@@ -429,7 +429,7 @@ $ archio audit --base no-such-ref
 unknown ref no-such-ref
 ```
 
-`--branch <name>` checks that name against the pattern in `.archio/pr.yaml`. Without the flag, audit uses the current branch. It skips `from`, `into`, and a detached `HEAD`. A mismatch is a Compliance line: `Branch. feat/123-x does not match feature/{ticket-id}-{slug}`.
+`--branch <name>` checks that name against the pattern in `.archio/pr.yaml`. With no pattern there, the branch check does not run. A leading `refs/heads/` is removed. Without the flag, audit uses the current branch. It skips `from` and `into`. A detached `HEAD` has no name, so the checks line leaves out `branch` and stderr prints `branch skipped: detached HEAD (pass --branch)`. A branch with no commit has no name either: `branch skipped: no branch name (pass --branch)`. A pull_request job in GitHub Actions checks out a detached merge commit, so pass `--branch "$GITHUB_HEAD_REF"` there. A mismatch is a Compliance line: `Branch. feat/123-x does not match feature/{ticket-id}-{slug}`. The pattern knows `{type}`, `{ticket-id}`, and `{slug}`. Any other `{name}` prints `unknown placeholder {name} in .archio/pr.yaml` and exits 1. A `{` with no closing `}` is plain text. A pattern that does not compile, for example one with an invalid UTF-8 byte, prints `bad pattern in .archio/pr.yaml: <reason>` and exits 1.
 
 Questions look at new headings in the mapped arch file. `terms_from` adds more paths. Known terms are `##` headings, `###` headings, a bold lead word, and the first cell of a table row. `.archio/`, examples, the audit file, and the pr file are skipped. Required headings are skipped.
 
