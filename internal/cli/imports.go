@@ -2,9 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -53,7 +57,9 @@ type importResolver struct {
 	psr4    []prefixMap // PHP namespace prefix → directory
 	tsPaths []prefixMap // tsconfig paths alias prefix → directory
 	baseURL string
-	hasBase bool // tsconfig sets baseUrl, so a bare path may be in the tree
+	hasBase bool  // tsconfig sets baseUrl, so a bare path may be in the tree
+	tsErr   error // a tsconfig file exists but cannot be read
+	tsUsed  bool  // a TypeScript import was resolved
 }
 
 type prefixMap struct {
@@ -67,7 +73,16 @@ func (r *importResolver) load() {
 	}
 	r.loaded = true
 	r.psr4 = readComposerPSR4(r.dir)
-	r.baseURL, r.hasBase, r.tsPaths = readTSConfig(r.dir)
+	r.baseURL, r.hasBase, r.tsPaths, r.tsErr = readTSConfig(r.dir)
+}
+
+// configProblems names a tsconfig file that cannot be read, once a
+// TypeScript import needed it.
+func (r *importResolver) configProblems() []string {
+	if r.tsErr == nil || !r.tsUsed {
+		return nil
+	}
+	return []string{r.tsErr.Error()}
 }
 
 // readComposerPSR4 returns the autoload and autoload-dev psr-4 prefixes,
@@ -106,35 +121,134 @@ func readComposerPSR4(dir string) []prefixMap {
 }
 
 // readTSConfig returns baseUrl and the paths aliases of tsconfig.json, which
-// may hold comments.
-func readTSConfig(dir string) (string, bool, []prefixMap) {
-	body, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
+// may hold comments and trailing commas and may extend other files. With no
+// tsconfig.json there is nothing to read and no error.
+func readTSConfig(dir string) (string, bool, []prefixMap, error) {
+	set := tsSettings{seen: map[string]bool{}}
+	if err := set.read(dir, "tsconfig.json", 0); err != nil {
+		return "", false, nil, err
+	}
+	// Paths are relative to baseUrl, or with no baseUrl to the file that sets them.
+	root := set.pathsDir
+	if set.hasBase {
+		root = set.baseURL
+	}
+	var aliases []prefixMap
+	for alias, targets := range set.paths {
+		if len(targets) == 0 {
+			continue
+		}
+		to := strings.TrimSuffix(targets[0], "*")
+		aliases = append(aliases, prefixMap{from: strings.TrimSuffix(alias, "*"), to: cleanRel(path.Join(root, to))})
+	}
+	sortLongestFirst(aliases)
+	return set.baseURL, set.hasBase, aliases, nil
+}
+
+// maxExtends is how deep a chain of tsconfig extends is followed.
+const maxExtends = 5
+
+// tsSettings holds baseUrl and paths from a tsconfig file and the files it
+// extends. As in tsc, the nearest file that sets one of them wins, and paths
+// is taken whole, not merged.
+type tsSettings struct {
+	baseURL  string // a repository path
+	hasBase  bool
+	paths    map[string][]string
+	pathsDir string          // the folder of the file that sets paths
+	seen     map[string]bool // files already read; a second read has a lower precedence and changes nothing
+}
+
+// read reads one tsconfig file, rel to dir, then the files it extends by a
+// relative path. A package name in extends is not followed. A file that is
+// not there, such as one in a package that is not installed yet, is skipped.
+func (s *tsSettings) read(dir, rel string, depth int) error {
+	s.seen[rel] = true
+	body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return "", false, nil
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			err = pathErr.Err
+		}
+		return fmt.Errorf("cannot read %s: %v", rel, err)
 	}
 	var doc struct {
+		Extends         json.RawMessage `json:"extends"`
 		CompilerOptions struct {
 			BaseURL string              `json:"baseUrl"`
 			Paths   map[string][]string `json:"paths"`
 		} `json:"compilerOptions"`
 	}
-	if json.Unmarshal([]byte(stripJSONComments(string(body))), &doc) != nil {
-		return "", false, nil
+	text := stripJSONComments(strings.TrimPrefix(string(body), "\uFEFF"))
+	if strings.TrimSpace(text) == "" {
+		text = "{}"
 	}
-	base := ""
-	if doc.CompilerOptions.BaseURL != "" {
-		base = cleanRel(doc.CompilerOptions.BaseURL)
+	if err := json.Unmarshal([]byte(text), &doc); err != nil {
+		return fmt.Errorf("cannot read %s: %s", rel, jsonProblem(text, err))
 	}
-	var aliases []prefixMap
-	for alias, targets := range doc.CompilerOptions.Paths {
-		if len(targets) == 0 {
+	here := path.Dir(rel)
+	if !s.hasBase && doc.CompilerOptions.BaseURL != "" {
+		s.baseURL, s.hasBase = cleanRel(path.Join(here, doc.CompilerOptions.BaseURL)), true
+	}
+	if s.paths == nil && doc.CompilerOptions.Paths != nil {
+		s.paths, s.pathsDir = doc.CompilerOptions.Paths, here
+	}
+	var bases []string
+	if len(doc.Extends) > 0 && json.Unmarshal(doc.Extends, &bases) != nil {
+		var one string
+		if json.Unmarshal(doc.Extends, &one) != nil {
+			return fmt.Errorf("cannot read %s: extends is not a string or a list of strings", rel)
+		}
+		bases = []string{one}
+	}
+	// A later file in an extends list wins over an earlier one.
+	for i := len(bases) - 1; i >= 0; i-- {
+		base := strings.ReplaceAll(bases[i], `\`, "/") // tsc reads .\base.json as ./base.json
+		if !strings.HasPrefix(base, "./") && !strings.HasPrefix(base, "../") {
 			continue
 		}
-		to := strings.TrimSuffix(targets[0], "*")
-		aliases = append(aliases, prefixMap{from: strings.TrimSuffix(alias, "*"), to: cleanRel(path.Join(base, to))})
+		next := path.Join(here, base)
+		if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(next))); (err != nil || info.IsDir()) && !strings.HasSuffix(next, ".json") {
+			next += ".json"
+		}
+		if s.seen[next] {
+			continue // so a loop ends, and a file that many files extend is read once
+		}
+		if depth == maxExtends {
+			return fmt.Errorf("cannot read %s: extends goes more than %d levels deep", rel, maxExtends)
+		}
+		if err := s.read(dir, next, depth+1); err != nil {
+			return err
+		}
 	}
-	sortLongestFirst(aliases)
-	return base, doc.CompilerOptions.BaseURL != "", aliases
+	return nil
+}
+
+// jsonProblem adds the line number to a JSON syntax error, and names the
+// setting of a value with the wrong type.
+func jsonProblem(text string, err error) string {
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) && syntax.Offset <= int64(len(text)) {
+		return fmt.Sprintf("line %d: %v", 1+strings.Count(text[:syntax.Offset], "\n"), err)
+	}
+	var wrong *json.UnmarshalTypeError
+	if errors.As(err, &wrong) && wrong.Type != nil {
+		// Newer Go versions add the alias and the list index to Field, so a
+		// value inside paths is named by paths alone.
+		switch {
+		case wrong.Field == "":
+			return "the file is not a JSON object"
+		case strings.HasPrefix(wrong.Field, "compilerOptions.paths") && wrong.Type.Kind() != reflect.Map:
+			return "compilerOptions.paths: each entry must be a list of strings"
+		case wrong.Type.Kind() == reflect.String:
+			return wrong.Field + ": expected a string"
+		}
+		return wrong.Field + ": expected an object"
+	}
+	return err.Error()
 }
 
 func sortLongestFirst(list []prefixMap) {
@@ -155,16 +269,62 @@ func cleanRel(p string) string {
 	return strings.TrimPrefix(p, "./")
 }
 
-var (
-	jsonLineComment  = regexp.MustCompile(`(?m)^\s*//.*$`)
-	jsonBlockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	jsonTrailComma   = regexp.MustCompile(`,(\s*[}\]])`)
-)
-
+// stripJSONComments turns the JSON that tsconfig.json allows into plain JSON.
+// Comments and trailing commas become spaces, outside strings only, so a /*
+// or // inside a string is kept and a parse error keeps its line number.
 func stripJSONComments(text string) string {
-	text = jsonBlockComment.ReplaceAllString(text, "")
-	text = jsonLineComment.ReplaceAllString(text, "")
-	return jsonTrailComma.ReplaceAllString(text, "$1")
+	b := []byte(text)
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == '"':
+			i = jsonStringEnd(b, i)
+		case b[i] == '/' && i+1 < len(b) && b[i+1] == '/':
+			for ; i < len(b) && b[i] != '\n' && b[i] != '\r'; i++ {
+				b[i] = ' '
+			}
+		case b[i] == '/' && i+1 < len(b) && b[i+1] == '*':
+			end := strings.Index(text[i+2:], "*/")
+			if end < 0 {
+				return string(b) // an open comment is left for the parser to refuse
+			}
+			stop := i + 2 + end + 2
+			for ; i < stop; i++ {
+				if b[i] != '\n' {
+					b[i] = ' '
+				}
+			}
+			i--
+		}
+	}
+	for i := 0; i < len(b); i++ {
+		switch b[i] {
+		case '"':
+			i = jsonStringEnd(b, i)
+		case ',':
+			next := i + 1
+			for next < len(b) && strings.IndexByte(" \t\r\n", b[next]) >= 0 {
+				next++
+			}
+			if next < len(b) && (b[next] == '}' || b[next] == ']') {
+				b[i] = ' '
+			}
+		}
+	}
+	return string(b)
+}
+
+// jsonStringEnd returns the index of the quote that closes the string opened
+// at start, or the last index when the string is not closed.
+func jsonStringEnd(b []byte, start int) int {
+	for i := start + 1; i < len(b); i++ {
+		switch b[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return len(b) - 1
 }
 
 // phpImports reads the use statements before the first class, interface,
@@ -297,6 +457,7 @@ var (
 // paths alias, or a baseUrl path that exists. A package name comes back as
 // written.
 func (r *importResolver) tsPath(rel, spec string) string {
+	r.tsUsed = true
 	if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") || spec == "." || spec == ".." {
 		return cleanRel(path.Join(path.Dir(filepath.ToSlash(rel)), spec))
 	}
